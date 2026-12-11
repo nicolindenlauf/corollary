@@ -1,0 +1,68 @@
+{
+  "name": "@nico.lindenlauf/corollary",
+  "version": "0.1.0",
+  "description": "A headless sheet engine: tables and widgets of values, each what it reads and its formula, calculated in workers, with the arrows between them.",
+  "keywords": [
+    "headless",
+    "react",
+    "spreadsheet",
+    "table",
+    "web-worker"
+  ],
+  "homepage": "https://github.com/nicolindenlauf/corollary#readme",
+  "bugs": "https://github.com/nicolindenlauf/corollary/issues",
+  "license": "MIT",
+  "author": "Nico Lindenlauf",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nicolindenlauf/corollary.git",
+    "directory": "packages/corollary"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts",
+    "./react": "./src/react.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./worker": {
+        "types": "./dist/worker.d.ts",
+        "default": "./dist/worker.js"
+      },
+      "./react": {
+        "types": "./dist/react.d.ts",
+        "default": "./dist/react.js"
+      }
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node ../../scripts/dts-extensions.mjs dist",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "pnpm run build && node ../../scripts/pack-docs.mjs",
+    "postpack": "rm README.md LICENSE",
+    "prepublishOnly": "node ../../scripts/pnpm-only.mjs"
+  },
+  "dependencies": {
+    "@tanstack/query-core": "5.105.2",
+    "@tanstack/react-virtual": "^3.14.26",
+    "@tanstack/table-core": "9.3.1",
+    "acorn": "^8.19.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "typescript": "~7.0.2"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  }
+}

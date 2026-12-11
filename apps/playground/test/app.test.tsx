@@ -1,0 +1,103 @@
+/**
+ * The playground as a viewer uses it, drawn in Chromium: its sheets, the arrows on hovering a
+ * value, sorting, a value's history, entering a value, and its language. Its settings are kept
+ * in tare in memory, reset after each test.
+ */
+import { tare } from "@nico.lindenlauf/tare";
+import { afterEach, beforeAll, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+import { render } from "vitest-browser-react";
+import { App } from "../src/App.tsx";
+import { SHEET, VIEWER } from "../src/settings.ts";
+
+beforeAll(() => tare.start({ storage: null }));
+afterEach(() => tare.reset(""));
+
+/** The arrows drawn now: the strokes of the engine's SVG over the page. */
+const strokes = () => document.querySelectorAll("svg path").length;
+
+it("draws the shop: its widgets, its products nested, each value by its kind's template", async () => {
+  const screen = await render(<App />);
+  await expect.element(screen.getByRole("heading", { name: "Products" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Market" })).toBeVisible();
+  // Rows a column makes, under the row making them; a choice as a badge; money in euros.
+  await expect.element(screen.getByText("Size M")).toBeVisible();
+  await expect.element(screen.getByRole("cell", { name: "In stock" }).first()).toBeVisible();
+  await expect.element(screen.getByText(/ €$/).first()).toBeVisible();
+  // A comment of the app's kind, as its template draws it.
+  await expect.element(screen.getByRole("link", { name: "Nested rows" })).toBeVisible();
+  // What auto-hiding leaves out, named.
+  await expect.element(screen.getByText("Auto-hidden: Id")).toBeVisible();
+});
+
+it("draws arrows from what a value reads and to what reads it, while hovered or kept", async () => {
+  const screen = await render(<App />);
+  const title = screen.getByRole("button", { name: /^With VAT/ });
+  await expect.element(title).toBeVisible();
+  await expect.poll(() => document.querySelector(".activity")?.textContent).toBe("Up to date");
+  expect(strokes()).toBe(0);
+
+  await title.hover();
+  await expect.poll(strokes).toBeGreaterThan(0);
+  await screen.getByRole("heading", { name: "Products" }).hover();
+  await screen.getByText("Corollary playground").hover();
+  await expect.poll(strokes).toBe(0);
+
+  // Kept, they stay.
+  await screen
+    .getByRole("columnheader", { name: /^With VAT/ })
+    .getByTitle("Keep its arrows shown")
+    .click();
+  await screen.getByText("Corollary playground").hover();
+  await expect.poll(strokes).toBeGreaterThan(0);
+});
+
+it("sorts by a column's title, the sort kept in tare and undone", async () => {
+  const screen = await render(<App />);
+  const title = screen.getByRole("button", { name: /^Price/ });
+  await expect.element(title).toBeVisible();
+  await title.click();
+  await title.click();
+  await expect
+    .poll(() => tare.read("shop/tables/products/sort"))
+    .toEqual([{ id: "price", desc: true }]);
+  await expect.element(screen.getByRole("button", { name: "Price ↓" })).toBeVisible();
+  await screen.getByRole("button", { name: "Undo" }).click();
+  await expect.element(screen.getByRole("button", { name: "Price ↑" })).toBeVisible();
+});
+
+it("opens a value's history, charted by its kind's template", async () => {
+  const screen = await render(<App />);
+  const apple = screen.getByRole("row").filter({ hasText: "Apple" });
+  const price = apple.getByTitle("Its history").first();
+  await expect.element(price).toBeVisible();
+  await price.click();
+  const dialog = screen.getByRole("dialog");
+  await expect.element(dialog).toBeVisible();
+  await expect.element(dialog.getByRole("img")).toBeVisible();
+  await expect.poll(() => document.querySelectorAll('[role="dialog"] polyline').length).toBe(1);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it("enters how many of a die are thrown, in the dice", async () => {
+  tare.write(SHEET, "dice");
+  const screen = await render(<App />);
+  await expect.element(screen.getByRole("heading", { name: "This run" })).toBeVisible();
+  const d6 = screen.getByRole("row").filter({ hasText: "d6" });
+  const thrown = d6.getByRole("spinbutton", { name: "Thrown" });
+  await expect.element(thrown).toHaveValue(1);
+  await userEvent.fill(thrown, "3");
+  await expect
+    .poll(() => tare.read("dice/tables/dice/columns/count/input"))
+    .toEqual({ '["d6"]': 3 });
+  // The expected value of three throws.
+  await expect.element(d6.getByText("10.50")).toBeVisible();
+});
+
+it("names choices in the viewer's language", async () => {
+  tare.write(VIEWER, "de");
+  const screen = await render(<App />);
+  await expect.element(screen.getByRole("cell", { name: "Europa" }).first()).toBeVisible();
+  await expect.element(screen.getByRole("cell", { name: "Vorrätig" }).first()).toBeVisible();
+});

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Copied in while the package is packed (see scripts/pack-docs.mjs)
+packages/corollary/README.md
+packages/corollary/LICENSE
+
+# Failure screenshots of the browser tests
+.vitest/

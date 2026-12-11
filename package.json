@@ -1,0 +1,20 @@
+{
+  "name": "corollary-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --filter \"./packages/*\" build",
+    "dev": "pnpm --filter playground dev",
+    "test": "pnpm --filter playground test",
+    "check:package": "node scripts/check-package.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "oxlint && oxfmt --check && pnpm run typecheck",
+    "fmt": "oxlint --fix && oxfmt"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
+    "typescript": "~7.0.2"
+  },
+  "packageManager": "pnpm@12.23.0"
+}
