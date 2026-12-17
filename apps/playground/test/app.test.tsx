@@ -202,8 +202,11 @@ it("sorts by a column's title, the sort kept in tare and undone", async () => {
     .poll(() => tare.read("shop/tables/products/sort"))
     .toEqual([{ id: "price", desc: true }]);
   await expect.element(screen.getByRole("button", { name: "Price ↓" })).toBeVisible();
+  const redo = screen.getByRole("button", { name: "Redo" });
+  await expect.element(redo).toBeDisabled();
   await screen.getByRole("button", { name: "Undo" }).click();
   await expect.element(screen.getByRole("button", { name: "Price ↑" })).toBeVisible();
+  await expect.element(redo).toBeEnabled();
 });
 
 it("opens a value's history, charted by its kind's template", async () => {

@@ -14,7 +14,7 @@ import {
   type Target,
 } from "@nico.lindenlauf/corollary/react";
 import { tare } from "@nico.lindenlauf/tare";
-import { useRead } from "@nico.lindenlauf/tare/react";
+import { useCanRedo, useCanUndo, useRead } from "@nico.lindenlauf/tare/react";
 import { type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { engine, SETUPS, setupOfDrawn, shopSetup, type SheetSetup } from "./engine.tsx";
 import { setViewerLanguage, type LanguageId } from "./kinds.ts";
@@ -102,8 +102,8 @@ const Toolbar = ({ sheet, setup }: { sheet: SheetHandle; setup: SheetSetup }) =>
     kept.settings.subscribe,
     () => kept.settings.get().autoHide,
   );
-  // Undo and redo follow any change of the sheet's settings.
-  useRead(kept.scope);
+  const canUndo = useCanUndo(kept.scope);
+  const canRedo = useCanRedo(kept.scope);
   const depth = useRead(LINK_DEPTH);
   const days = useRead(DAYS);
   return (
@@ -153,18 +153,10 @@ const Toolbar = ({ sheet, setup }: { sheet: SheetHandle; setup: SheetSetup }) =>
         </select>
       </label>
       <span className="buttons">
-        <button
-          type="button"
-          disabled={!tare.canUndo(kept.scope)}
-          onClick={() => tare.undo(kept.scope)}
-        >
+        <button type="button" disabled={!canUndo} onClick={() => tare.undo(kept.scope)}>
           Undo
         </button>
-        <button
-          type="button"
-          disabled={!tare.canRedo(kept.scope)}
-          onClick={() => tare.redo(kept.scope)}
-        >
+        <button type="button" disabled={!canRedo} onClick={() => tare.redo(kept.scope)}>
           Redo
         </button>
         <button type="button" onClick={() => tare.reset(kept.scope)}>

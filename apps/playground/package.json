@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@nico.lindenlauf/corollary": "workspace:*",
-    "@nico.lindenlauf/tare": "^0.1.0",
+    "@nico.lindenlauf/tare": "^0.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
