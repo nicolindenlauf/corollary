@@ -1,7 +1,7 @@
 /** What a column and a widget's entry have alike, as their states carry them (see
  * ColumnState, EntryState): their average over observations, what a value of theirs shows (to
  * auto-hiding), and a slot reading an input as its editor draws it (see EditorState). */
-import type { EditorState, Kind, SlotDef, SlotSettings, SlotState } from "../api.ts";
+import type { CellHandle, EditorState, Kind, SlotDef, SlotSettings, SlotState } from "../api.ts";
 import { canAverage } from "../engine/averages.ts";
 import type { SheetGraph } from "../engine/graph.ts";
 import { kindOf } from "../engine/kinds.ts";
@@ -35,14 +35,16 @@ export const showingOf = (slot: SlotDef, found: unknown) => {
 };
 
 /** A slot's editor (see EditorState) of its input: `entered` what is entered into it now,
- * `enter` how a value is entered. */
+ * `enter` how a value is entered, `cell` the slot's. */
 export const editorState = (
   def: SlotDef,
   input: InputRead,
   entered: unknown,
   enter: (value: unknown) => void,
+  cell: CellHandle,
 ): EditorState => ({
   def,
+  cell,
   entered: entered as never,
   initial: input.initial as never,
   range: input.range,

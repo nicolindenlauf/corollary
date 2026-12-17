@@ -1248,6 +1248,9 @@ export type EntryState = SlotState & { editor: EditorState | null };
  * bound (a column's for its row, see ColumnInput). Implemented: handles/value.ts. */
 export type EditorState<K extends Kind = Kind> = {
   def: SlotDef;
+  /** Its cell (WidgetHandle.cell, a column's TableHandle.cell of its row): what its formula
+   * makes of what is entered, e.g. what stands in where nothing is. */
+  cell: CellHandle;
   entered: Kinds[K];
   initial: Kinds[K];
   range: InputRange | null;

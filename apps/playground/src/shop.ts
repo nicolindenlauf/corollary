@@ -440,6 +440,22 @@ const market: WidgetDef = {
       ),
     },
     {
+      id: "home",
+      kind: "text",
+      meta: { title: "Home region" },
+      // Where none is entered, the one most products are sold in: its editor shows which.
+      ...formula(
+        { entered: input(""), products: rows("products", { region: col<string>("region") }) },
+        ({ entered, products }) => {
+          if (entered.trim() !== "") return entered.trim();
+          const sold: Record<string, number> = {};
+          for (const { region } of products)
+            if (region !== null) sold[region] = (sold[region] ?? 0) + 1;
+          return Object.entries(sold).sort(([, a], [, b]) => b - a)[0]?.[0] ?? null;
+        },
+      ),
+    },
+    {
       id: "opened",
       kind: "date",
       meta: { title: "Opened on" },

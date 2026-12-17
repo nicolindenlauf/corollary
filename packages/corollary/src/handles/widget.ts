@@ -117,7 +117,13 @@ export class WidgetHandleImpl
     const input = inputOf(def.reads);
     return input === null
       ? null
-      : editorState(def, input, of.input, (entered) => this.enter(def.id, entered));
+      : editorState(
+          def,
+          input,
+          of.input,
+          (entered) => this.enter(def.id, entered),
+          this.cellOf(def),
+        );
   }
 
   readonly get = () => this.state;
@@ -125,12 +131,18 @@ export class WidgetHandleImpl
   readonly enter = (entry: string, entered: unknown) => this.sockets.enter(entry, entered);
 
   readonly cell = (entry: string): CellHandle => {
+    const known = this.byId.get(entry);
+    if (known === undefined) throw new Error(`Unknown entry ${this.id}.${entry}`);
+    return this.cellOf(known.def);
+  };
+
+  /** An entry's cell, made once: also its editor's (see EditorState.cell), made with its state. */
+  private cellOf(def: EntryDef): CellHandleImpl {
+    const entry = def.id;
     let cell = this.cells.get(entry);
     if (cell === undefined) {
-      const known = this.byId.get(entry);
-      if (known === undefined) throw new Error(`Unknown entry ${this.id}.${entry}`);
       cell = new CellHandleImpl(this.owner, {
-        def: known.def,
+        def,
         value: (sheet) => sheet.value({ widget: this.id, entry }, ONE_ROW),
         topic: (sheet) => sheet.cellTopic({ widget: this.id, entry }, ONE_ROW),
         history: (sheet) => sheet.showsHistory({ widget: this.id, entry }, ONE_ROW),
@@ -138,7 +150,7 @@ export class WidgetHandleImpl
       this.cells.set(entry, cell);
     }
     return cell;
-  };
+  }
 
   /** Follows a new sheet: told whether it is in view, its entries' values heard (auto-hiding
    * leaves out those showing nothing). */

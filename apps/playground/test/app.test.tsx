@@ -147,6 +147,17 @@ it("opens a value's history, charted by its kind's template", async () => {
   await expect.element(dialog).not.toBeInTheDocument();
 });
 
+it("shows what stands in for what isn't entered, in its editor", async () => {
+  const screen = await render(<App />);
+  const home = screen.getByRole("textbox", { name: "Home region" });
+  await expect.element(home).toHaveAttribute("placeholder", "eu");
+  // Of the products a filter used in calculations leaves.
+  await userEvent.selectOptions(screen.getByLabelText("Filter Region"), "us");
+  await expect.element(home).toHaveAttribute("placeholder", "us");
+  await userEvent.fill(home, "eu");
+  await expect.poll(() => tare.read("shop/widgets/market/entries/home/input")).toBe("eu");
+});
+
 it("enters how many of a die are thrown, in the dice", async () => {
   tare.write(SHEET, "dice");
   const screen = await render(<App />);

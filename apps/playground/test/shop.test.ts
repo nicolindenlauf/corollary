@@ -156,6 +156,11 @@ describe("reads", () => {
     expect(valueOf(cell(MANGO, "gross"))).toBeCloseTo(priceOf("F-MNG", LAST) * 1.07, 9);
     // Kept in tare, as the request asked.
     expect(shop.registry.read("shop/widgets/region-eu/entries/vat/input")).toBe(25);
+    // Its editor draws with its cell.
+    const region = shop.sheet.widget("region-eu");
+    expect(region.get().entries.find(({ id }) => id === "vat")?.editor?.cell).toBe(
+      region.cell("vat"),
+    );
   });
 
   it("of every row a table lists, as filters used in calculations leave them", async () => {

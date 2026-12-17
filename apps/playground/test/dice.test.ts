@@ -62,6 +62,11 @@ it("throws as many of a die as the viewer enters for it", async () => {
   // The others throw one, as they were.
   expect(valueOf(cell("d4", "roll"))).toBe(roll(LAST, "d4", 4, 1));
   expect(dice.registry.read("dice/tables/dice/columns/count/input")).toEqual({ [row("d6")]: 3 });
+  // A row's editor draws with its cell.
+  const count = table()
+    .get()
+    .columns.find(({ id }) => id === "count");
+  expect(count?.input?.editor(row("d6")).cell).toBe(cell("d6", "count"));
 });
 
 it("adds up the dice a filter used in calculations leaves", async () => {

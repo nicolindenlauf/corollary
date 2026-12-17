@@ -700,6 +700,7 @@ export class TableHandleImpl
               row in entered ? entered[row] : input.initial,
               (value) =>
                 this.enter(def.id, { ...this.settings().columns[def.id].input, [row]: value }),
+              this.cell(row, def.id),
             )),
           );
         return editor;

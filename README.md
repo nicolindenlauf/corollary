@@ -346,7 +346,9 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
     something; their unit), how it compares, filters, averages and charts.
 - **Templates:** per kind, any of these:
   - renderers by name (a slot picks one with `renderer`);
-  - editors by name, for slots reading an input (`input(…)`);
+  - editors by name, for slots reading an input (`input(…)`), drawn with its `EditorState`:
+    what is entered, how to enter a value, and the slot's cell (what its formula makes of it,
+    e.g. what stands in while nothing is entered);
   - a filter control, drawn with the column's `FilterState`;
   - a history chart, drawn with a slot's `HistoryState`;
   - how a comment of it is drawn (a slot's, a table's or a widget's `comment`: e.g. a link to a

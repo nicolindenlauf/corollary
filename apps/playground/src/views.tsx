@@ -15,6 +15,7 @@ import {
   type NumberRange,
   type ReadyCell,
 } from "@nico.lindenlauf/corollary";
+import { useHandle } from "@nico.lindenlauf/corollary/react";
 import type { ReactNode } from "react";
 import { formatted, optionText } from "./format.ts";
 
@@ -81,14 +82,19 @@ export const Slider = ({ def, entered, range, takes, enter }: EditorState<"perce
   </span>
 );
 
-export const TextEditor = ({ def, entered, enter }: EditorState<"text">) => (
-  <input
-    className="editor"
-    aria-label={def.meta.title}
-    value={entered}
-    onChange={(event) => enter(event.target.value)}
-  />
-);
+/** A text entered; while none is, what its slot makes of that stands in. */
+export const TextEditor = ({ def, cell, entered, enter }: EditorState<"text">) => {
+  const state = useHandle(cell);
+  return (
+    <input
+      className="editor"
+      aria-label={def.meta.title}
+      placeholder={state.status === "ready" ? String(state.value) : undefined}
+      value={entered}
+      onChange={(event) => enter(event.target.value)}
+    />
+  );
+};
 
 /** A column's filter control, of whatever variant its kind filters by; and whether
  * calculations use it, where they can. */
