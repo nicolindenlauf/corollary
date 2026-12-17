@@ -163,6 +163,18 @@ describe("reads", () => {
     );
   });
 
+  it("of one of a family of widgets, by a widget's entry", async () => {
+    await expect.poll(() => valueOf(entry("market", "homeVat"))).toBe(19);
+    shop.sheet.widget("market").enter("home", "us");
+    await expect.poll(() => valueOf(entry("market", "homeVat"))).toBe(7);
+    // The one it names now, and only it, is read.
+    shop.sheet.widget("region-us").enter("vat", 8);
+    await expect.poll(() => valueOf(entry("market", "homeVat"))).toBe(8);
+    // Naming none, it is none.
+    shop.sheet.widget("market").enter("home", "mars");
+    await expect.poll(() => valueOf(entry("market", "homeVat"))).toBe("none");
+  });
+
   it("of every row a table lists, as filters used in calculations leave them", async () => {
     const index = (region?: string) =>
       mean(

@@ -15,8 +15,9 @@
  *   columns)`: columns of every row a table lists, for a widget's entry.
  * - A widget's entries (`widget(id)`): all of them, the ones picked by id, or one (`get`),
  *   each read whole. What is picked is exactly what is highlighted.
- * - One of a family of widgets, chosen by a column of the row (`widgetFamily`): e.g. the
- *   scenario a row is calculated in, of the several the viewer set up.
+ * - One of a family of widgets, chosen by a column of the row or by a widget's entry
+ *   (`widgetFamily`): e.g. the scenario a row is calculated in, of the several the viewer set
+ *   up; the one the viewer chose to see.
  * - The observation a value is evaluated at (`observation()`, its key, see Observations): e.g.
  *   a day, or a run's seed (a random draw, made anew for each).
  */
@@ -239,16 +240,27 @@ export const widget = <V>(id: string): WidgetRef<V> => ({
   ...picker<V>((pick) => ({ from: "widget", widget: id, overTime: false, ...pick })),
 });
 
-/** `names`: what the column can name; `widgetOf`: the widget of a name; `of.meta`: what the
- * chosen one is to the row (the app's, handed back where a formula reads it, e.g. its name
- * there). */
+/** What chooses one of a family of widgets: a column of the row, or a widget's entry. */
+const chooserOf = (read: AnyRead): { column: string } | { widget: string; entry: string } => {
+  if (read.from === "widget" && read.one && !read.overTime)
+    return { widget: read.widget, entry: read.entries![0] };
+  if (read.from !== "column" || read.relation !== null || read.overTime)
+    throw new Error(
+      "a widget family is chosen by a column of the row (see col) or a widget's entry (see get)",
+    );
+  return { column: read.column };
+};
+
+/** `names`: what the chooser can name; `widgetOf`: the widget of a name; `of.meta`: what the
+ * chosen one is to the value reading it (the app's, handed back where a formula reads it, e.g.
+ * its name there). */
 export const widgetFamily = <V>(
   names: string[],
   widgetOf: (name: string) => string,
   of: { meta: ItemMeta },
 ): WidgetFamily<V> => ({
-  by: (column, nameOf) => {
-    const by = columnOf(column, "a widget family");
+  by: (chooser, nameOf) => {
+    const by = chooserOf(chooser);
     return picker<V>((pick) => ({
       from: "family",
       by,

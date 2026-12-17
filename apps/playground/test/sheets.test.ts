@@ -4,7 +4,7 @@
  * refuses what a sheet can't be.
  */
 import type { SheetDef } from "@nico.lindenlauf/corollary";
-import { col, formula, widget } from "@nico.lindenlauf/corollary";
+import { col, formula, widget, widgetFamily } from "@nico.lindenlauf/corollary";
 import { afterAll, describe, expect, it } from "vitest";
 import { sheetOf } from "../src/sheets.ts";
 import { SHOP, testEngine } from "./support.ts";
@@ -82,6 +82,54 @@ describe("the engine refuses", () => {
         ]),
       ),
     ).toThrow("without a row");
+  });
+
+  it("one of a family chosen by itself, or by a widget's entry for a column", () => {
+    const regions = widgetFamily<{ vat: number }>(["eu", "us"], (name) => `region-${name}`, {
+      meta: { title: "Region" },
+    });
+    expect(() =>
+      engine.check(
+        withMarket([
+          {
+            id: "home",
+            kind: "percent",
+            meta: { title: "Home" },
+            ...formula(
+              {
+                vat: regions.by(widget<{ home: string }>("market").get("home"), String).get("vat"),
+              },
+              ({ vat }) => vat,
+            ),
+          },
+        ]),
+      ),
+    ).toThrow("market/home reads itself");
+    // The same in every row: a widget's entry.
+    expect(() =>
+      engine.check({
+        ...shop,
+        tables: shop.tables.map((table) => ({
+          ...table,
+          columns: [
+            ...table.columns,
+            {
+              id: "homeVat",
+              kind: "percent",
+              meta: { title: "VAT at home" },
+              ...formula(
+                {
+                  vat: regions
+                    .by(widget<{ home: string }>("market").get("home"), String)
+                    .get("vat"),
+                },
+                ({ vat }) => vat,
+              ),
+            },
+          ],
+        })),
+      }),
+    ).toThrow("reads nothing of its row");
   });
 
   it("a renderer its kind has none of", () => {

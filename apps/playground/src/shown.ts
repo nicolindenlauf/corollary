@@ -23,7 +23,7 @@ const refText = (ref: FormulaRef): string => {
     case "widget":
       return `${ref.widget}/${ref.entries?.join(",") ?? "*"}${ref.overTime ? ", over time" : ""}`;
     case "family":
-      return `${ref.widgets.join(" | ")}/${ref.entries?.join(",") ?? "*"}, by ${ref.by.column}`;
+      return `${ref.widgets.join(" | ")}/${ref.entries?.join(",") ?? "*"}, by ${"column" in ref.by ? ref.by.column : `${ref.by.widget}/${ref.by.entry}`}`;
     case "data":
       return `${ref.sources.map(({ source, path }) => `${source} ${path.join(".")}`).join(", ")}`;
     case "series":

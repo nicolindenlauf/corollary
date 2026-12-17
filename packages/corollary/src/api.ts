@@ -403,8 +403,9 @@ export type Read = { maybe?: true } & (
     } & WidgetPick)
   | ({
       from: "family";
-      /** The column of the row naming the widget, and how its value names it (null: none). */
-      by: string;
+      /** What names the widget, a column of the row or a widget's entry (the same for every
+       * row), and how its value names it (null: none). */
+      by: { column: string } | { widget: string; entry: string };
       nameOf: (value: never) => string | null;
       /** The widget it names, by that name. */
       widgetOf: (name: string) => string;
@@ -694,12 +695,13 @@ export type EntryPicker<V> = {
  * Implemented: engine/reads.ts. */
 export type WidgetRef<V> = EntryPicker<V> & { id: string };
 
-/** Widgets alike (e.g. one per scenario), one of which a row reads: the one a column of the row
- * names (by `nameOf` of its value; null where it names none), its entries picked as a widget's
- * (see EntryPicker). Implemented: engine/reads.ts. */
+/** Widgets alike (e.g. one per scenario), one of which a value reads: the one a column of its
+ * row names (`col`), or a widget's entry (`get`, the same for every row, and what a widget's
+ * entry reads one by), by `nameOf` of its value (null where it names none); its entries picked
+ * as a widget's (see EntryPicker). Implemented: engine/reads.ts. */
 export type WidgetFamily<V> = {
-  /** Read as none where the column names none (see propagatesNone). */
-  by: <T>(column: ReadOf<T>, nameOf: (value: T) => string | null) => EntryPicker<V>;
+  /** Read as none where the value names none (see propagatesNone). */
+  by: <T>(chooser: ReadOf<T>, nameOf: (value: T) => string | null) => EntryPicker<V>;
 };
 
 // ═══════════════════════════════════════════════════════════════════════════ setup
@@ -1111,7 +1113,8 @@ export type FormulaCode = { code: string; reads: { name: string; ref: FormulaRef
 
 /** What a formula reads, resolved where the sheet is (see Read, as declared): a column with the
  * table it is in (and how it is related to the row, or read over time); a widget's entries
- * read (see WidgetPick); one of a family of widgets, chosen by a column of the row; data from
+ * read (see WidgetPick); one of a family of widgets, chosen by a column of the row or by a
+ * widget's entry; data from
  * where it comes from, with the step taking it as code (`take`); an input; the observation.
  * Implemented: engine/graph.ts. */
 export type FormulaRef =
@@ -1119,7 +1122,7 @@ export type FormulaRef =
   | ({ of: "widget"; widget: string; overTime: boolean } & WidgetPick)
   | ({
       of: "family";
-      by: { table: string; column: string };
+      by: { table: string; column: string } | { widget: string; entry: string };
       widgets: string[];
       meta: ItemMeta;
     } & WidgetPick)

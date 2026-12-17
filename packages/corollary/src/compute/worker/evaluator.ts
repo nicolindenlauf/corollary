@@ -671,7 +671,13 @@ export class Evaluator {
       case "series":
         return this.observationAt(read, ofRow().table, rowKey, ofRow().column, at);
       case "family": {
-        const value = checked(this.evaluate({ table: ofRow().table, column: read.by }, rowKey, at));
+        // What chooses it: a column of the row, or a widget's entry (as a calculation reads it).
+        const { by } = read;
+        const value = checked(
+          "column" in by
+            ? this.evaluate({ table: ofRow().table, column: by.column }, rowKey, at)
+            : this.entryRead(by.widget, by.entry, at, at),
+        );
         const named = value === null || value === undefined ? null : read.nameOf(value as never);
         if (named === null) return null;
         const widget = read.widgetOf(named);

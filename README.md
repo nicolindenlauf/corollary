@@ -368,7 +368,8 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
     the same in every row is a widget's entry), so whatever crosses tables crosses through a
     widget, where the arrows show it; the engine refuses a sheet doing otherwise;
   - widgets' entries (`widget(id)`: all of them, some, or one, also over time with `history`),
-    and one of a family of widgets a column of the row chooses (`widgetFamily`);
+    and one of a family of widgets a column of the row chooses, or a widget's entry
+    (`widgetFamily`);
   - what the viewer enters (`input`: an entry's value, a column's one per row);
   - the row's data (`data`), its series (`series`, each taken of the row: a row may have
     several), and the sheet's own data (`sheetData`);

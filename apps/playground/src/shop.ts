@@ -2,7 +2,8 @@
  * The shop: its products over the last days, each with a price and a stock as of the day shown
  * (two series of its own), in categories, a T-shirt in sizes the table makes under it; a price
  * with VAT by the region a product is sold in (one of a family of widgets); and a market widget
- * reading every product the filters leave. Observed over days, measured in days.
+ * reading every product the filters leave, and the VAT of the region it names home (one of the
+ * family again, chosen by an entry). Observed over days, measured in days.
  */
 import {
   ancestors,
@@ -37,7 +38,7 @@ export type ShopParams = { today: string; days: number };
 /** The values of the widgets formulas read, by entry. */
 type Rules = { mean: (values: number[]) => number | null };
 type Rates = { vat: number; factor: number };
-type Market = { index: number; coupon: string; discount: number };
+type Market = { index: number; coupon: string; discount: number; home: string; homeVat: number };
 
 const REGIONS: Record<Region, Texts> = {
   eu: { en: "Europe", de: "Europa" },
@@ -75,10 +76,16 @@ const region = (id: Region, vat: number): WidgetDef => ({
   ],
 });
 
-/** The region widget a product's region names. */
-const ofRegion = widgetFamily<Rates>(["eu", "us"], (name) => `region-${name}`, {
+/** The region widgets, one of which a value reads. */
+const regions = widgetFamily<Rates>(["eu", "us"], (name) => `region-${name}`, {
   meta: { title: "Region" },
-}).by(col<Region>("region"), (name) => name);
+});
+/** The region widget a product's region names. */
+const ofRegion = regions.by(col<Region>("region"), (name) => name);
+/** The region widget the market names home (none where it names no region). */
+const ofHome = regions.by(widget<Market>("market").get("home"), (name) =>
+  Object.hasOwn(REGIONS, name) ? name : null,
+);
 
 const products = (days: string[]) =>
   defineTable<Product>({
@@ -454,6 +461,12 @@ const market: WidgetDef = {
           return Object.entries(sold).sort(([, a], [, b]) => b - a)[0]?.[0] ?? null;
         },
       ),
+    },
+    {
+      id: "homeVat",
+      kind: "percent",
+      meta: { title: "VAT at home" },
+      ...formula({ vat: ofHome.get("vat") }, ({ vat }) => vat),
     },
     {
       id: "opened",

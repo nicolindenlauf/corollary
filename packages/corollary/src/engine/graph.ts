@@ -189,8 +189,18 @@ export class SheetGraph {
             return entries;
           });
           if (read.from === "widget") return { spec: read, keys, column: null };
-          ofRow("one of a family of widgets");
-          return { spec: read, keys: [columnOf(read.by), ...keys], column: null };
+          // What chooses it: a column of the row, or a widget's entry (the same for every row).
+          if ("column" in read.by) {
+            ofRow("one of a family of widgets its row chooses");
+            return { spec: read, keys: [columnOf(read.by.column), ...keys], column: null };
+          }
+          const { widget, entry } = read.by;
+          if (!widgetIds.has(widget)) throw new Error(`${of} reads unknown widget ${widget}`);
+          if (!entriesOf(widget).includes(entry))
+            throw new Error(`${of} reads unknown entry ${widget}/${entry}`);
+          const by = entryKey(widget, entry);
+          if (by === of) throw new Error(`${of} reads itself`);
+          return { spec: read, keys: [...new Set([by, ...keys])], column: null };
         }
       }
     };
@@ -248,7 +258,7 @@ export class SheetGraph {
       read.from === "series" ||
       read.from === "input" ||
       read.from === "column" ||
-      read.from === "family";
+      (read.from === "family" && "column" in read.by);
     if (column.nested === undefined && !this.slotReads(key).some(({ spec }) => ofRow(spec)))
       throw new Error(
         `${key} reads nothing of its row, so it is the same in every row: a widget's entry`,
@@ -510,7 +520,7 @@ export class SheetGraph {
                 name,
                 ref: {
                   of: "family",
-                  by: { table: table!, column: read.by },
+                  by: "column" in read.by ? { table: table!, column: read.by.column } : read.by,
                   widgets: read.widgets,
                   meta: read.meta,
                   entries: read.entries,
