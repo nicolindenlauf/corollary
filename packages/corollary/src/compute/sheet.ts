@@ -337,7 +337,8 @@ export class Sheet {
   //   Drawing again when values arrive
   // --------------------------------------------------------------------------------------
 
-  /** Calls `listener` when a value of one of `topics` (see Topic) arrives, once a frame. */
+  /** Calls `listener` when a value of one of `topics` (see Topic) arrives, once a frame at most
+   * (see `bump`). */
   subscribeTo(topics: readonly Topic[], listener: () => void) {
     for (const topic of topics) {
       let listeners = this.listeners.get(topic);
@@ -372,18 +373,27 @@ export class Sheet {
     return cellTopicOf(place, rowKey, this.current);
   }
 
-  /** Values of these topics have arrived: told once a frame, with the others' (each once). */
+  /** Values of these topics have arrived: told with the others' (each once), once a frame at
+   * most, and not before the page has rested as long as drawing those told last took. It is the
+   * page that gives the workers each item (see pool.ts): working out a long table in every
+   * frame, it would leave them waiting. */
   private bump(topics: Topic[]) {
-    if (topics.length === 0) return;
     for (const topic of topics) this.arrived.add(topic);
-    if (this.bumping) return;
+    if (this.bumping || this.arrived.size === 0) return;
     this.bumping = true;
     requestAnimationFrame(() => {
-      this.bumping = false;
+      const from = performance.now();
       const told = new Set<Topic>([ALL, ...this.arrived]);
       this.arrived.clear();
       for (const topic of told) this.versions.set(topic, (this.versions.get(topic) ?? 0) + 1);
       for (const topic of told) for (const listener of this.listeners.get(topic) ?? []) listener();
+      // In a task of its own: what was told is drawn by then.
+      setTimeout(() => {
+        setTimeout(() => {
+          this.bumping = false;
+          this.bump([]);
+        }, performance.now() - from);
+      });
     });
   }
 
