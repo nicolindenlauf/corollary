@@ -25,7 +25,7 @@
  * calculations leaves out of what reads a table's rows (see `gather`).
  */
 import type { Observed, PageConfig } from "../api.ts";
-import { type QueryClient, QueryObserver } from "@tanstack/query-core";
+import { type Query, type QueryClient, QueryObserver } from "@tanstack/query-core";
 import { Failed } from "../engine/failed.ts";
 import { columnMatches } from "../engine/filters.ts";
 import { type SheetGraph, slotKey, type ValuePlace } from "../engine/graph.ts";
@@ -149,17 +149,42 @@ type Calculation = {
  * just before it. */
 const priorityOf = (calculation: Calculation) => Math.min(...calculation.wanters.values());
 
+/** What an item's key names but its pinned rows and what it depends on (see treeItem,
+ * widgetItem): a table's tree or a widget at an observation. Items alike in it are of the same
+ * values, of sheets before and after a change (see Sheet.seed). */
+const placeOf = (queryKey: readonly unknown[]) => JSON.stringify(queryKey.slice(0, 6));
+
 /** The items an engine is calculating (see createEngine), each once for every sheet and item
- * wanting it, by its query's hash; and who waits for values of an item to arrive (see
- * Sheet.ready), told whenever its query in `client`, the engine's query cache, changes. */
+ * wanting it, by its query's hash; who waits for values of an item to arrive (see Sheet.ready),
+ * told whenever its query in `client`, the engine's query cache, changes; and the trees' and
+ * widgets' queries there by place (see placeOf): looked for among all of them, each item of a
+ * long table would walk through every other's. */
 export class Calculations {
   readonly running = new Map<string, Calculation>();
   readonly waiters = new Map<string, Set<() => void>>();
+  private readonly places = new Map<string, Set<Query>>();
 
   constructor(client: QueryClient) {
-    client.getQueryCache().subscribe((event) => {
-      for (const waiter of this.waiters.get(event.query.queryHash) ?? []) waiter();
+    client.getQueryCache().subscribe(({ type, query }) => {
+      if (type === "added" || type === "removed") this.keep(query, type === "added");
+      for (const waiter of this.waiters.get(query.queryHash) ?? []) waiter();
     });
+  }
+
+  private keep(query: Query, added: boolean) {
+    const [of, , kind] = query.queryKey;
+    if (of !== "item" || kind === "values") return;
+    const place = placeOf(query.queryKey);
+    const there = this.places.get(place) ?? new Set();
+    if (added) there.add(query);
+    else there.delete(query);
+    if (there.size > 0) this.places.set(place, there);
+    else this.places.delete(place);
+  }
+
+  /** The items in the query cache of the same place as `item` (see placeOf), itself among them. */
+  alike(item: SheetItem): Iterable<Query> {
+    return this.places.get(placeOf(item.queryKey)) ?? [];
   }
 
   /** Gives a calculation its place in the queue, and what it needs theirs, each once: items
@@ -1108,10 +1133,7 @@ export class Sheet {
     if (parts === null) return seeded;
     // Those of the same tree (a widget's one row) at the same observation (see treeItem,
     // widgetItem).
-    const others = this.input.client
-      .getQueryCache()
-      .findAll({ queryKey: item.queryKey.slice(0, 6) });
-    for (const other of others) {
+    for (const other of this.input.calculations.alike(item)) {
       const found = other.state.data as ItemData | undefined;
       if (found === undefined || other.queryHash === item.hash) continue;
       for (const [id, value] of Object.entries(found.values)) {
