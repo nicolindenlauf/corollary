@@ -92,6 +92,44 @@ type Slot = {
   spent: Map<string, number>;
 };
 
+/** The items queued, in the order workers take them: by priority, of the same one those added
+ * first. Kept in order as they come, go and move: looked for anew for each item a worker takes,
+ * a long table's would be walked through as often as it has rows. */
+class Queue {
+  private readonly items: Item[] = [];
+
+  /** Where an item is, or goes. */
+  private at({ priority, id }: Item): number {
+    let [low, high] = [0, this.items.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const other = this.items[middle];
+      if (other.priority < priority || (other.priority === priority && other.id < id))
+        low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+
+  add(item: Item) {
+    this.items.splice(this.at(item), 0, item);
+  }
+
+  /** Takes an item out, at the priority it was added with. */
+  remove(item: Item) {
+    const at = this.at(item);
+    if (this.items[at] === item) this.items.splice(at, 1);
+  }
+
+  find(wanted: (item: Item) => boolean): Item | undefined {
+    return this.items.find(wanted);
+  }
+
+  all(): Item[] {
+    return [...this.items];
+  }
+}
+
 /** A worker script on another origin (the dev server's) can't be started as a worker: a blob
  * of this page's origin imports it instead. */
 const start = (script: string): Worker => {
@@ -136,8 +174,10 @@ export class Pool {
 
   /** By index: none before an item first needs it, or after its worker failed. */
   private readonly slots: (Slot | undefined)[] = [];
-  /** The items not ended, by id; which worker each affinity's are calculated by. */
+  /** The items not ended, by id, and those of them queued; which worker each affinity's are
+   * calculated by. */
   private readonly items = new Map<number, Item>();
+  private readonly queue = new Queue();
   private readonly affinities = new Map<string, number>();
   private nextItem = 1;
   /** The slots whose worker failed (see `fail`), with its error. */
@@ -191,6 +231,7 @@ export class Pool {
     };
     const was = this.items.size > 0;
     this.items.set(item.id, item);
+    this.queue.add(item);
     if (!was) for (const told of this.listeners) told();
     this.dispatchSoon();
     return item;
@@ -200,14 +241,19 @@ export class Pool {
   requeue(item: Item) {
     if (item.state !== "paused") return;
     item.state = "queued";
+    this.queue.add(item);
     this.dispatchSoon();
   }
 
   /** Moves an item to a new place in the queue. */
   prioritize(item: Item, priority: number) {
     if (item.priority === priority) return;
+    const queued = item.state === "queued";
+    if (queued) this.queue.remove(item);
     item.priority = priority;
-    if (item.state === "queued") this.dispatchSoon();
+    if (!queued) return;
+    this.queue.add(item);
+    this.dispatchSoon();
   }
 
   /** An item no longer wanted: out of the queue; one being calculated is let go of once its
@@ -225,6 +271,7 @@ export class Pool {
 
   private end(item: Item) {
     if (item.state === "ended") return;
+    if (item.state === "queued") this.queue.remove(item);
     item.state = "ended";
     this.items.delete(item.id);
     if (this.items.size === 0) for (const told of this.listeners) told();
@@ -379,12 +426,11 @@ export class Pool {
 
   private dispatch() {
     if (this.closed) return;
-    const queued = [...this.items.values()].filter((item) => item.state === "queued");
-    if (queued.length === 0) return;
+    if (this.queue.find(() => true) === undefined) return;
     // With every worker failed (see `fail`), one queued since fails as those before it did.
     if (this.failedSlots.size === this.config.workers.count) {
       const message = [...this.failedSlots.values()].at(-1)!;
-      for (const item of queued) {
+      for (const item of this.queue.all()) {
         this.end(item);
         item.listener?.failed(message);
       }
@@ -395,29 +441,21 @@ export class Pool {
       if (!this.slots[index] && !this.failedSlots.has(index)) this.spawn(index);
     for (const slot of this.slots) {
       if (!slot?.ready) continue;
-      const item = this.first(queued, slot);
-      if (item === null) continue;
-      queued.splice(queued.indexOf(item), 1);
-      this.give(slot, item);
+      const item = this.queue.find((one) => this.mayTake(slot, one));
+      if (item !== undefined) this.give(slot, item);
     }
   }
 
-  /** The first item of the queue a worker may take (see above). */
-  private first(queued: Item[], slot: Slot): Item | null {
-    let best: Item | null = null;
-    for (const item of queued) {
-      if (item.bound !== null && item.bound !== slot.index) continue;
-      if (item.affinity !== null) {
-        const taken = this.affinities.get(item.affinity);
-        if (taken !== undefined && taken !== slot.index) continue;
-      }
-      if (best === null || item.priority < best.priority) best = item;
-    }
-    return best;
+  /** Whether a worker may take an item (see above). */
+  private mayTake(slot: Slot, { bound, affinity }: Item): boolean {
+    if (bound !== null && bound !== slot.index) return false;
+    const taken = affinity === null ? undefined : this.affinities.get(affinity);
+    return taken === undefined || taken === slot.index;
   }
 
   private give(slot: Slot, item: Item) {
     if (item.affinity !== null) this.affinities.set(item.affinity, slot.index);
+    this.queue.remove(item);
     item.state = "running";
     item.bound = null;
     slot.ready = false;
