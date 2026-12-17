@@ -394,10 +394,11 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
   them. A widget holding many of them (or the sheet's constants, as entries of its data) may
   start with its arrows left out (`links: false`) until the viewer shows them. A function a
   formula imports instead works too, but nothing on the sheet shows it: keep that for where
-  reading it as a value would make what happens harder to follow. In development (`dev`), the
-  engine tells in the console each slot whose code (its formula, its `nested` one, its reads'
-  takes) names anything besides its reads, its own locals, ECMAScript's built-ins and the
-  library, once; it never refuses it.
+  reading it as a value would make what happens harder to follow, and say so: a slot's
+  `imports` lists what its code names that way (e.g. the module a function value comes from).
+  In development (`dev`), the engine tells in the console each slot whose code (its formula, its
+  `nested` one, its reads' takes; as shown, see `withCode`) names anything besides its reads, its
+  own locals, ECMAScript's built-ins, the library and its imports, once; it never refuses it.
 
 - **Nested rows:** a table's id column tells a row from its siblings (`ids`); a column of kind
   `path` (the ids of the rows above, from the row's data) nests them, and one of kind `rows`

@@ -17,6 +17,7 @@ import {
   widget,
   type SheetDef,
 } from "@nico.lindenlauf/corollary";
+import { roll } from "./random.ts";
 
 type Die = { name: string; sides: number };
 
@@ -27,7 +28,7 @@ const DICE: Die[] = [
   { name: "d8", sides: 8 },
 ];
 
-type Rules = { roll: (seed: number, salt: string, sides: number, count: number) => number };
+type Rules = { roll: typeof roll };
 type Run = { total: number; best: string };
 
 const die = (field: keyof Die) => ({ source: "dice.ts: DICE", path: [field] });
@@ -134,19 +135,9 @@ export const diceSheet: SheetDef = {
           id: "roll",
           kind: "function",
           meta: { title: "Roll" },
-          // `count` throws of a die of `sides`, drawn of the run's seed and the die (mulberry32).
-          ...formula({}, () => (seed: number, salt: string, sides: number, count: number) => {
-            let state = seed;
-            for (const char of salt) state = Math.imul(state ^ char.charCodeAt(0), 2654435761);
-            let sum = 0;
-            for (let thrown = 0; thrown < count; thrown++) {
-              state = (state + 0x6d2b79f5) | 0;
-              let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-              mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-              sum += 1 + Math.floor((((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296) * sides);
-            }
-            return sum;
-          }),
+          // Its module's, held here for the formulas throwing dice to read.
+          imports: ["roll"],
+          ...formula({}, () => roll),
         },
       ],
     },

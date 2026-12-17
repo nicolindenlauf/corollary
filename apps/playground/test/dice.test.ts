@@ -3,9 +3,8 @@
  * value's run read as the observation, what the viewer enters into a column by row, a filter of
  * numbers used in calculations, and values read over the runs so far.
  */
-import { slotsOf } from "@nico.lindenlauf/corollary";
 import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
-import { diceSheet } from "../src/dice.ts";
+import { roll } from "../src/random.ts";
 import {
   DICE_OBSERVATIONS,
   mean,
@@ -25,12 +24,6 @@ beforeEach(async () => {
   dice = await openSheet(engine, "dice", null, DICE_OBSERVATIONS);
 });
 afterEach(() => dice.release());
-
-/** The rules' roll, as the workers make it of its formula. */
-type Roll = (seed: number, salt: string, sides: number, count: number) => number;
-const roll = slotsOf(diceSheet.widgets.find(({ id }) => id === "rules")!)
-  .find(({ id }) => id === "roll")!
-  .formula({}) as Roll;
 
 const DICE = [
   { name: "d4", sides: 4 },

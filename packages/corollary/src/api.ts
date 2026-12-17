@@ -465,6 +465,10 @@ type SlotOf<K extends Kind> = {
    * sets and parts alike), each labelled with the rows above it: nothing opens or closes.
    * Sorted by columns without it, the rows stay nested, each among its siblings. */
   sortsFlat?: boolean;
+  /** What its code names on purpose besides what it reads: what it imports (e.g. the module a
+   * function value comes from, README.md "Formulas"). The arrows don't show them; development's
+   * check of what formulas name (see PageConfig.dev) takes them as known. */
+  imports?: readonly string[];
   meta: SlotMeta;
 };
 

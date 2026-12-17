@@ -1,13 +1,15 @@
 /**
  * What a sheet's formulas name besides what they read, told in development (see PageConfig.dev):
- * a formula, its slot's `nested` one and its reads' takes are parsed from their code, and each
- * name that is none of their parameters (what they read), their own locals, ECMAScript's
- * built-ins or the formulas' library (library.ts) is calculated out of sight of the arrows. The
- * engine allows it (README.md, "Formulas"), and tells each slot naming any once, in the
- * console. Its parser, acorn, is loaded only then.
+ * a formula, its slot's `nested` one and its reads' takes are parsed from their code (as it is
+ * shown: see withCode), and each name that is none of their parameters (what they read), their
+ * own locals, ECMAScript's built-ins, the formulas' library (library.ts) or what the slot imports
+ * on purpose (SlotDef.imports) is calculated out of sight of the arrows. The engine allows it
+ * (README.md, "Formulas"), and tells each slot naming any once, in the console. Its parser,
+ * acorn, is loaded only then.
  */
 import type { AnyNode, Pattern } from "acorn";
 import type { SheetDef, SlotDef } from "../api.ts";
+import { codeOf } from "./code.ts";
 import { columnKey, entryKey } from "./keys.ts";
 import * as library from "./library.ts";
 import { slotsOf } from "./spec.ts";
@@ -147,8 +149,8 @@ const lexicalOf = (statements: AnyNode[]): Set<string> => {
   return names;
 };
 
-/** The names code names that none of its scopes declares, and none of KNOWN. */
-const unreadOf = (code: AnyNode): string[] => {
+/** The names code names that none of its scopes declares, and none of KNOWN or `imported`. */
+const unreadOf = (code: AnyNode, imported: ReadonlySet<string>): string[] => {
   const unread = new Set<string>();
 
   // What a pattern holds that is code: its defaults, its computed keys.
@@ -184,7 +186,8 @@ const unreadOf = (code: AnyNode): string[] => {
   const visit = (node: AnyNode, scope: Scope): void => {
     switch (node.type) {
       case "Identifier":
-        if (!isDeclared(node.name, scope) && !KNOWN.has(node.name)) unread.add(node.name);
+        if (!isDeclared(node.name, scope) && !KNOWN.has(node.name) && !imported.has(node.name))
+          unread.add(node.name);
         return;
       case "FunctionDeclaration":
       case "FunctionExpression":
@@ -273,7 +276,7 @@ const unreadOf = (code: AnyNode): string[] => {
 const told = new WeakSet<SlotDef>();
 
 /** A slot's code, each part named: its formula, its `nested` one, its reads' takes. */
-const codeOf = (slot: SlotDef): [string, unknown][] => [
+const partsOf = (slot: SlotDef): [string, unknown][] => [
   ["its formula", slot.formula],
   ["its nested formula", slot.nested?.formula],
   ...Object.entries({ ...slot.reads, ...slot.nested?.reads }).map(
@@ -308,20 +311,22 @@ export const warnUnread = async (sheet: SheetDef) => {
     if (told.has(slot)) continue;
     told.add(slot);
     const named: string[] = [];
-    for (const [part, code] of codeOf(slot)) {
+    const imported = new Set(slot.imports);
+    for (const [part, code] of partsOf(slot)) {
       if (typeof code !== "function") continue;
-      const tree = parsed(code.toString());
+      // The code it shows, which a function made of other code says (see withCode).
+      const tree = parsed(codeOf(code as () => unknown));
       if (tree === null) console.warn(`${key}: ${part}'s code can't be read to be checked`);
       else {
-        const names = unreadOf(tree);
+        const names = unreadOf(tree, imported);
         if (names.length > 0) named.push(`${part} names ${names.join(", ")}`);
       }
     }
     if (named.length > 0)
       console.warn(
         `${key}: ${named.join("; ")}: none of its reads, so the arrows don't show them. Read ` +
-          `them (e.g. as entries of a data widget), or write them into it (corollary's ` +
-          `README.md, "Formulas").`,
+          `them (e.g. as entries of a data widget), write them into it, or, where it imports ` +
+          `them on purpose, say so (its imports; corollary's README.md, "Formulas").`,
       );
   }
 };
