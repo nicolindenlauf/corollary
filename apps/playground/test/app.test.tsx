@@ -3,11 +3,14 @@
  * value, sorting, a value's history, entering a value, and its language. Its settings are kept
  * in tare in memory, reset after each test.
  */
+import type { SheetHandle } from "@nico.lindenlauf/corollary";
+import { LINKS_DEFAULTS, SheetLinks, useLinkTarget } from "@nico.lindenlauf/corollary/react";
 import { tare } from "@nico.lindenlauf/tare";
 import { afterEach, beforeAll, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import { App } from "../src/App.tsx";
+import { engine, SETUPS, type SheetSetup } from "../src/engine.tsx";
 import { SHEET, VIEWER } from "../src/settings.ts";
 
 beforeAll(() => tare.start({ storage: null }));
@@ -50,6 +53,57 @@ it("draws arrows from what a value reads and to what reads it, while hovered or 
     .click();
   await screen.getByText("Corollary playground").hover();
   await expect.poll(strokes).toBeGreaterThan(0);
+});
+
+it("shows no arrows of what is taken out under the pointer, or with the focus", async () => {
+  const { id, params, options } = SETUPS.shop;
+  const shop = await engine.open(id, params, options);
+  const shownBy = { hover: true, focus: true, keep: "one" } as const;
+  const price = { in: "table", item: "products", column: "price" } as const;
+  const Title = () => <button {...useLinkTarget(price).props}>Price</button>;
+  /** Told as the title is, and never under the pointer itself. */
+  const Told = () => <output>{useLinkTarget(price).shown ? "Shown" : "Left"}</output>;
+  const page = (there: boolean) => (
+    <SheetLinks {...LINKS_DEFAULTS} sheet={shop} shownBy={shownBy}>
+      {there && <Title />}
+      <Told />
+      <p>Elsewhere</p>
+    </SheetLinks>
+  );
+  const screen = await render(page(true));
+  const told = screen.getByRole("status");
+  await screen.getByRole("button").hover();
+  await expect.element(told).toHaveTextContent("Shown");
+  await screen.rerender(page(false));
+  await expect.element(told).toHaveTextContent("Left");
+
+  await screen.getByText("Elsewhere").hover();
+  await screen.rerender(page(true));
+  await userEvent.tab();
+  await expect.element(screen.getByRole("button")).toHaveFocus();
+  await expect.element(told).toHaveTextContent("Shown");
+  await screen.rerender(page(false));
+  await expect.element(told).toHaveTextContent("Left");
+});
+
+it("shows no arrows of what the sheet replacing one no longer has, while still hovered", async () => {
+  const open = ({ id, params, options }: SheetSetup) => engine.open(id, params, options);
+  const [shop, dice] = await Promise.all([open(SETUPS.shop), open(SETUPS.dice)]);
+  /** A page drawing the header of the shop's products, whatever its sheet. */
+  const page = (sheet: SheetHandle) => (
+    <SheetLinks {...LINKS_DEFAULTS} sheet={sheet}>
+      <Header />
+    </SheetLinks>
+  );
+  const Header = () => {
+    const header = useLinkTarget({ in: "table", item: "products" });
+    return <h2 {...header.props}>{header.shown ? "Shown" : "Not shown"}</h2>;
+  };
+  const screen = await render(page(shop));
+  await screen.getByRole("heading").hover();
+  await expect.element(screen.getByText("Shown", { exact: true })).toBeVisible();
+  await screen.rerender(page(dice));
+  await expect.element(screen.getByText("Not shown")).toBeVisible();
 });
 
 it("sorts by a column's title, the sort kept in tare and undone", async () => {

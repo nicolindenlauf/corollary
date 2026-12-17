@@ -666,6 +666,11 @@ export class SheetGraph {
     return place;
   }
 
+  /** Whether the sheet has a slot (by its key). */
+  hasSlot(key: string): boolean {
+    return this.slots.has(key);
+  }
+
   /** The slots a slot reads directly (see SlotDep), by both its formulas (see
    * ColumnDef.nested): a column's, of whichever row (what nests its table among them, see
    * nestingOf), and a widget's entries, each as the read picks it (see WidgetPick). */

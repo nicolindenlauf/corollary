@@ -58,6 +58,14 @@ const useItemsShown = (
 
 const setOf = (keys: string) => new Set(keys === "" ? NONE : keys.split(" "));
 
+/** Whether a target is in a sheet (by its graph): one of the sheet drawn before may not be. */
+const isIn = (graph: SheetGraph, target: Target): boolean => {
+  const slot = slotKeyOf(target);
+  if (slot !== null) return graph.hasSlot(slot);
+  const items = target.in === "table" ? graph.spec.tables : graph.spec.widgets;
+  return items.some(({ id }) => id === target.item);
+};
+
 /** The slots a target stands for, by key: a slot's its own, an item's
  * all of its but those left out (`leftOut`, looked through as any other's). */
 const targetSlots = (graph: SheetGraph, target: Target, leftOut: ReadonlySet<string>): string[] => {
@@ -171,17 +179,19 @@ export const SheetLinks = ({ sheet, children, ...config }: SheetLinksProps) => {
     [keeps],
   );
   const hovered = under.at(-1) ?? null;
-  // Those kept, then the one focused, then the one hovered: each once.
+  const graph = graphOf(sheet);
+  // Those kept, then the one focused, then the one hovered: each once, those this sheet has (one
+  // opened anew may lack what is kept, or still under the pointer).
   const shown = useMemo(
     () =>
       [...kept, focused, hovered].filter(
         (target, i, all): target is Target =>
           target !== null &&
+          isIn(graph, target) &&
           all.findIndex((of) => of !== null && keyOf(of) === keyOf(target)) === i,
       ),
-    [kept, focused, hovered],
+    [graph, kept, focused, hovered],
   );
-  const graph = graphOf(sheet);
   const { leftOut, unlinked } = useItemsShown(graph, sheet);
   const averaged = useHandle(sheet, (state) => state.averaged);
 

@@ -10,7 +10,7 @@
  * (see SheetLinksProps).
  */
 import type { LinksNow, SheetLinksProps, Target } from "../../api.ts";
-import { createContext, type FocusEvent, useContext } from "react";
+import { createContext, type FocusEvent, useContext, useEffect } from "react";
 import { slotKey } from "../../engine/graph.ts";
 
 /** A target's slot's key (see slotKey); none for an item. */
@@ -74,6 +74,20 @@ const isOwn = (event: FocusEvent<HTMLElement>) =>
 export const useLinkTarget = (target: Target) => {
   const links = useContext(LinksContext);
   const key = keyOf(target);
+  // An element taken out under the pointer gets no mouseleave (nor one taken out with the focus a
+  // blur): the target leaves as it goes, or its links would stay shown until it came back. Unless
+  // another element of the same target is still there, hovered or holding the focus.
+  const { leave } = links;
+  useEffect(
+    () => () => {
+      const still = [...document.querySelectorAll(`[data-link="${CSS.escape(key)}"]`)];
+      if (!still.some((element) => element.matches(":hover"))) leave(target, "hover");
+      if (!still.some((element) => element.contains(document.activeElement)))
+        leave(target, "focus");
+    },
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- its key, not the object: a target is made anew on every render
+    [key, leave],
+  );
   return {
     props: {
       "data-link": key,
