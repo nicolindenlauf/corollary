@@ -121,6 +121,7 @@ export type {
   ColumnSettings,
   ItemSettings,
   SettingPath,
+  SettingsByPath,
   SettingsRequest,
   SettingsSource,
   SheetSettings,
@@ -130,7 +131,7 @@ export type {
   WidgetSettings,
   EntrySettings,
 } from "./api.ts";
-export { withRequest } from "./engine/settings.ts";
+export { settingPaths, settingsByPath, withRequest } from "./engine/settings.ts";
 export { HIDDEN, START } from "./engine/positions.ts";
 
 // ─────────────────────────────────────────────────────────────── handles

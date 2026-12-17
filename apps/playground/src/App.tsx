@@ -98,7 +98,10 @@ const Toolbar = ({ sheet, setup }: { sheet: SheetHandle; setup: SheetSetup }) =>
     options.observations.get,
   );
   const shown = useRead(over.setting);
-  const autoHide = useSyncExternalStore(kept.source.subscribe, () => kept.source.get().autoHide);
+  const autoHide = useSyncExternalStore(
+    kept.settings.subscribe,
+    () => kept.settings.get().autoHide,
+  );
   // Undo and redo follow any change of the sheet's settings.
   useRead(kept.scope);
   const depth = useRead(LINK_DEPTH);

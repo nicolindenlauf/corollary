@@ -912,6 +912,19 @@ export type SettingsSource = {
   subscribe: (listener: () => void) => () => void;
 };
 
+/** A sheet's settings kept one by one, each at its path (e.g. a key of the app's store each),
+ * which settingsByPath makes its source: each read at its path, what sockets ask for written,
+ * and told when any change (which, where the app knows). */
+export type SettingsByPath = {
+  /** A setting as kept: `fallback`, its default (see Engine.defaultsOf), where none is
+   * (undefined is taken as none). */
+  read: (path: SettingPath, fallback: unknown) => unknown;
+  /** Writes what a socket asks for, as one change (e.g. one undo step). */
+  write: (request: SettingsRequest) => void;
+  /** Hears settings change: those at `changed`, or any of them (null). */
+  subscribe: (listener: (changed: readonly SettingPath[] | null) => void) => () => void;
+};
+
 // ═══════════════════════════════════════════════════════════════════════════ handles
 
 /** Every handle: its state now (the same object while it stays the same), and events when it

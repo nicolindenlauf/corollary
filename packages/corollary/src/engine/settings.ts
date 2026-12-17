@@ -10,7 +10,10 @@ import type {
   AnyRow,
   AverageWindow,
   FilterValue,
+  SettingPath,
+  SettingsByPath,
   SettingsRequest,
+  SettingsSource,
   SheetSettings,
   SlotSettings,
 } from "../api.ts";
@@ -49,6 +52,146 @@ export const withRequest = (settings: SheetSettings, request: SettingsRequest): 
     };
     return set(left as unknown as Record<string, unknown>, 0) as unknown as SheetSettings;
   }, settings);
+
+/** Every setting of `settings` (each leaf, see SettingPath), with its value there: e.g. for an
+ * app keeping each on its own to declare them, of their defaults (see Engine.defaultsOf). */
+export const settingPaths = (settings: SheetSettings): [SettingPath, unknown][] => {
+  const paths: [SettingPath, unknown][] = [[["autoHide"], settings.autoHide]];
+  const slots = (
+    of: "tables" | "widgets",
+    item: string,
+    kind: "columns" | "entries",
+    all: Record<string, object>,
+  ) => {
+    for (const [slot, each] of Object.entries(all))
+      for (const [name, value] of Object.entries(each))
+        paths.push([[of, item, kind, slot, name] as unknown as SettingPath, value]);
+  };
+  for (const [table, of] of Object.entries(settings.tables)) {
+    for (const name of ["links", "sort", "toggled", "pinned"] as const)
+      paths.push([["tables", table, name], of[name]]);
+    slots("tables", table, "columns", of.columns);
+  }
+  for (const [widget, of] of Object.entries(settings.widgets)) {
+    paths.push([["widgets", widget, "links"], of.links]);
+    slots("widgets", widget, "entries", of.entries);
+  }
+  return paths;
+};
+
+/** A path as one string (no step holds a line break). */
+const pathKey = (path: SettingPath) => path.join("\n");
+
+const settingAt = (settings: SheetSettings, path: SettingPath): unknown =>
+  path.reduce<unknown>((at, step) => (at as Record<string, unknown>)[step], settings);
+
+/** Whether a setting is as it was: the same value, or a record or list alike (a store may read
+ * one anew, e.g. parsed). */
+const sameSetting = (a: unknown, b: unknown) =>
+  Object.is(a, b) ||
+  (typeof a === "object" &&
+    a !== null &&
+    typeof b === "object" &&
+    b !== null &&
+    JSON.stringify(a) === JSON.stringify(b));
+
+/** `settings` with each path's value as given: only what holds one copied, the rest the same
+ * objects. */
+const withValues = (
+  settings: SheetSettings,
+  values: readonly [SettingPath, unknown][],
+): SheetSettings => {
+  const root = { ...settings } as unknown as Record<string, unknown>;
+  const copied = new Set<object>([root]);
+  for (const [path, value] of values) {
+    let at = root;
+    for (const step of path.slice(0, -1)) {
+      let next = at[step] as Record<string, unknown>;
+      if (!copied.has(next)) {
+        next = { ...next };
+        copied.add(next);
+        at[step] = next;
+      }
+      at = next;
+    }
+    at[path[path.length - 1]] = value;
+  }
+  return root as unknown as SheetSettings;
+};
+
+/** A sheet's settings kept one by one (see SettingsByPath) as its source and the writer of what
+ * its sockets ask for (OpenOptions' `settings` and `onRequest`): each read at its path, its
+ * default where none is kept. It follows them from the first read on (a sheet's items each read
+ * them as it opens, before any listens) until the last listener leaves, reading again only those
+ * told changed (all where it isn't told which), and keeps what stays the same the same objects
+ * (an item's, a slot's settings), telling the sheet of a change only. What a socket asks for is
+ * read again as it is written, so the next one (also within one change) reads it. Left by all,
+ * each read reads them anew. A path told that the sheet has no setting at is passed over (e.g. of
+ * another sheet kept alike). */
+export const settingsByPath = (
+  defaults: SheetSettings,
+  kept: SettingsByPath,
+): { settings: SettingsSource; onRequest: (request: SettingsRequest) => void } => {
+  const all = settingPaths(defaults);
+  const fallbacks = new Map(all.map(([path, fallback]) => [pathKey(path), fallback]));
+  let current: SheetSettings | null = null;
+  const listeners = new Set<() => void>();
+  let stop: (() => void) | null = null;
+
+  /** Reads `paths` again (null: every one), over the settings read last: whether any changed. */
+  const reread = (paths: readonly SettingPath[] | null): boolean => {
+    const base = current ?? defaults;
+    const reading =
+      paths === null || current === null
+        ? all
+        : paths.flatMap((path): [SettingPath, unknown][] => {
+            const key = pathKey(path);
+            return fallbacks.has(key) ? [[path, fallbacks.get(key)]] : [];
+          });
+    const changed = reading.flatMap(([path, fallback]): [SettingPath, unknown][] => {
+      const read = kept.read(path, fallback);
+      const value = read === undefined ? fallback : read;
+      return sameSetting(value, settingAt(base, path)) ? [] : [[path, value]];
+    });
+    const was = current;
+    current = changed.length === 0 ? base : withValues(base, changed);
+    return current !== was;
+  };
+  const tell = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const follow = () => {
+    stop = kept.subscribe((changed) => {
+      if (reread(changed)) tell();
+    });
+    reread(null);
+  };
+
+  return {
+    settings: {
+      get: () => {
+        if (current === null) follow();
+        // Left, a change goes unheard: read anew (the same object where nothing changed).
+        else if (stop === null) reread(null);
+        return current!;
+      },
+      subscribe: (listener) => {
+        if (stop === null) follow();
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+          if (listeners.size > 0) return;
+          stop?.();
+          stop = null;
+        };
+      },
+    },
+    onRequest: (request) => {
+      kept.write(request);
+      if (stop !== null && reread(request.map(({ path }) => path))) tell();
+    },
+  };
+};
 
 /** An item's slots in their order, a table's labelling column first (see positions.ts). */
 export const slotOrder = (item: TableSpec<AnyRow> | WidgetSpec): string[] =>

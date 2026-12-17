@@ -67,7 +67,7 @@ export const openSheet = async (
   let shown = observations;
   const listeners = new Set<() => void>();
   const sheet = await engine.open(id, params, {
-    settings: kept.source,
+    settings: kept.settings,
     observations: {
       get: () => shown,
       subscribe: (listener) => {
@@ -75,7 +75,7 @@ export const openSheet = async (
         return () => void listeners.delete(listener);
       },
     },
-    onRequest: kept.apply,
+    onRequest: kept.onRequest,
     width: () => ({ start: 100, min: 50 }),
   });
   sheet.retain();

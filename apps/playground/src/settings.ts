@@ -13,13 +13,15 @@
  * A sheet's keys are its scope: undone, redone and reset as one. The engine reads them as its
  * settings' source, and what its sockets ask for is written here, each request one change.
  */
-import type {
-  SettingPath,
-  SettingsRequest,
-  SettingsSource,
-  SheetSettings,
+import {
+  settingPaths,
+  settingsByPath,
+  type SettingPath,
+  type SettingsRequest,
+  type SettingsSource,
+  type SheetSettings,
 } from "@nico.lindenlauf/corollary";
-import { setting, type Setting, type Tare } from "@nico.lindenlauf/tare";
+import { setting, type Tare } from "@nico.lindenlauf/tare";
 import type { LanguageId } from "./kinds.ts";
 import type { SheetId } from "./sheets.ts";
 
@@ -33,72 +35,43 @@ export const DAYS = setting("view/days", { default: 14 });
 export const DAYS_BACK = setting("view/daysBack", { default: 0 });
 export const RUN = setting("view/run", { default: 30 });
 
-/** A sheet's settings as kept (see the top). */
+/** A sheet's settings as kept (see the top): OpenOptions' `settings` and `onRequest`. */
 export type KeptSheet = {
   /** Its scope: every key of it. */
   scope: string;
-  source: SettingsSource;
+  settings: SettingsSource;
   /** Writes what a socket asks for, as one change (one undo step). */
-  apply: (request: SettingsRequest) => void;
+  onRequest: (request: SettingsRequest) => void;
 };
 
-/** A sheet's settings kept in `registry` under `scope`, declared of their defaults. */
+/** A sheet's settings kept in `registry` under `scope`, declared of their defaults. Each change
+ * says its key, so only that setting is read again (see settingsByPath). */
 export const keptSheet = (registry: Tare, scope: string, defaults: SheetSettings): KeptSheet => {
   const keyOf = (path: SettingPath) => `${scope}/${path.join("/")}`;
-  const leaves: [SettingPath, Setting<unknown>][] = [];
-  const add = (path: SettingPath, fallback: unknown) =>
-    leaves.push([path, registry.setting(keyOf(path), { default: fallback })]);
-  add(["autoHide"], defaults.autoHide);
-  for (const [table, of] of Object.entries(defaults.tables)) {
-    for (const name of ["links", "sort", "toggled", "pinned"] as const)
-      add(["tables", table, name], of[name]);
-    for (const [column, settings] of Object.entries(of.columns))
-      for (const [name, fallback] of Object.entries(settings))
-        add(["tables", table, "columns", column, name as keyof typeof settings], fallback);
-  }
-  for (const [widget, { links, entries }] of Object.entries(defaults.widgets)) {
-    add(["widgets", widget, "links"], links);
-    for (const [entry, settings] of Object.entries(entries))
-      for (const [name, fallback] of Object.entries(settings))
-        add(["widgets", widget, "entries", entry, name as keyof typeof settings], fallback);
-  }
-  const byKey = new Map(leaves.map(([path, kept]) => [keyOf(path), kept]));
-
-  // The settings as kept, read anew once one of them changed (by a request, or otherwise: an
-  // undo, a reset, another tab's).
-  let current: SheetSettings | null = null;
-  const listeners = new Set<() => void>();
-  registry.subscribe(scope, () => {
-    current = null;
-    for (const listener of listeners) listener();
-  });
-  const read = (): SheetSettings => {
-    const settings = structuredClone(defaults) as unknown as Record<string, unknown>;
-    for (const [path, kept] of leaves) {
-      let at = settings;
-      for (const step of path.slice(0, -1)) at = at[step] as Record<string, unknown>;
-      at[path.at(-1)!] = registry.read(kept);
-    }
-    return settings as unknown as SheetSettings;
+  const byKey = new Map(
+    settingPaths(defaults).map(([path, fallback]) => [
+      keyOf(path),
+      { path, kept: registry.setting(keyOf(path), { default: fallback }) },
+    ]),
+  );
+  const keptAt = (path: SettingPath) => {
+    const of = byKey.get(keyOf(path));
+    if (of === undefined) throw new Error(`No setting ${keyOf(path)}`);
+    return of.kept;
   };
   return {
     scope,
-    source: {
-      get: () => (current ??= read()),
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => void listeners.delete(listener);
-      },
-    },
-    apply: (request) =>
-      registry.batch(() => {
-        for (const { path, value } of request) {
-          const kept = byKey.get(keyOf(path));
-          if (kept === undefined) throw new Error(`No setting ${keyOf(path)}`);
-          registry.write(kept, value);
-        }
-        // Read anew by the next socket, also inside a change of several.
-        current = null;
-      }),
+    ...settingsByPath(defaults, {
+      read: (path) => registry.read(keptAt(path)),
+      write: (request) =>
+        registry.batch(() => {
+          for (const { path, value } of request) registry.write(keptAt(path), value);
+        }),
+      subscribe: (listener) =>
+        registry.subscribe(scope, ({ key }) => {
+          const of = byKey.get(key);
+          listener(of === undefined ? null : [of.path]);
+        }),
+    }),
   };
 };

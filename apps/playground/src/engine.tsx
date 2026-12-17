@@ -96,7 +96,7 @@ const setupOf = (
   params,
   over,
   kept,
-  options: { settings: kept.source, observations, onRequest: kept.apply, width },
+  options: { settings: kept.settings, observations, onRequest: kept.onRequest, width },
 });
 
 const today = localDate(new Date());

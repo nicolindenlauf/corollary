@@ -157,7 +157,11 @@ runWorker({ ...WORKER_DEFAULTS, kinds: {}, language, sheets });
 ### `engine.tsx`: the engine, its templates and the settings
 
 The settings are the app's to keep. Here they live in memory. The engine's sockets emit requests,
-and `withRequest` applies them.
+and `withRequest` applies them. An app keeping each setting on its own (a key each in its store, as
+the playground keeps them in tare) opens the sheet with `settingsByPath(engine.defaultsOf(sheet),
+{ read, write, subscribe })` as its `settings` and `onRequest` instead: each is read at its path,
+only those its store says changed are read again, and what stays the same stays the same objects.
+`settingPaths` lists the settings with their defaults, e.g. to declare them.
 
 ```tsx
 import {
