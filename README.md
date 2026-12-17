@@ -419,6 +419,10 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
   the order of columns and entries (and which are hidden), column widths, and entered inputs
   are all paths in `SheetSettings`. Only what calculations read
   calculates anything again.
+- **Opened anew:** `useSheet` opens its sheet anew as what it is opened with changes (e.g. its
+  params). Until the new one has opened, the one before stays drawn, so the page doesn't blank;
+  its `params` say which it is, for what your page draws beside it. Of another id it is null
+  until it has opened: your page draws other tables then.
 - **Over time:** a sheet is opened at its observations (`observations`): their keys in order,
   the oldest first, the one it is calculated at (`current`), and, where they are measured, their
   unit (one the browser names, e.g. `"day"`, `"kilometer"`) and each one's position in it, else

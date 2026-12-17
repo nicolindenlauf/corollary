@@ -106,6 +106,19 @@ it("shows no arrows of what the sheet replacing one no longer has, while still h
   await expect.element(screen.getByText("Not shown")).toBeVisible();
 });
 
+it("stays drawn as the shop opens over more days, its days following", async () => {
+  const screen = await render(<App />);
+  const day = screen.getByRole("slider", { name: "Day" });
+  await expect.element(day).toHaveAttribute("max", "13");
+  await expect.element(screen.getByText("Size M")).toBeVisible();
+  const table = document.querySelector("table");
+  await screen.getByRole("combobox", { name: "Over" }).selectOptions("28 days");
+  await expect.element(day).toHaveAttribute("max", "27");
+  await expect.element(screen.getByText("Size M")).toBeVisible();
+  // The same element: the page never went.
+  expect(document.querySelector("table")).toBe(table);
+});
+
 it("sorts by a column's title, the sort kept in tare and undone", async () => {
   const screen = await render(<App />);
   const title = screen.getByRole("button", { name: /^Price/ });

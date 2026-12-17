@@ -12,10 +12,12 @@ import {
   type ObservationsSource,
   type OpenOptions,
   type PageConfig,
+  type SheetHandle,
 } from "@nico.lindenlauf/corollary";
 import { tare, type Setting } from "@nico.lindenlauf/tare";
 import { daysUpTo } from "./data.ts";
-import { DAYS_BACK, keptSheet, RUN, type KeptSheet } from "./settings.ts";
+import { DAYS, DAYS_BACK, keptSheet, RUN, type KeptSheet } from "./settings.ts";
+import type { ShopParams } from "./shop.ts";
 import { SHARED, sheetOf, type SheetId } from "./sheets.ts";
 import { TEMPLATES } from "./templates.ts";
 // The worker script's address, as the bundler builds it (here Vite's way).
@@ -87,42 +89,48 @@ const setupOf = (
   params: unknown,
   over: SheetSetup["over"],
   observations: ObservationsSource,
-): SheetSetup => {
-  const kept = keptSheet(tare, id, engine.defaultsOf(sheetOf(id, params)));
-  return {
-    id,
-    title,
-    params,
-    over,
-    kept,
-    options: { settings: kept.source, observations, onRequest: kept.apply, width },
-  };
-};
+  kept = keptSheet(tare, id, engine.defaultsOf(sheetOf(id, params))),
+): SheetSetup => ({
+  id,
+  title,
+  params,
+  over,
+  kept,
+  options: { settings: kept.source, observations, onRequest: kept.apply, width },
+});
 
 const today = localDate(new Date());
-const days = daysUpTo(today, 14);
 const RUNS = 30;
 
 /** Within [min, max]: a kept value of a range that changed since. */
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** The playground's sheets: the shop over the last two weeks (measured in days), and the dice
- * over 30 runs (their seeds, only counted). */
-export const SETUPS: Record<SheetId, SheetSetup> = {
-  shop: setupOf(
+/** The shop over as many days up to today (measured in days): one sheet opened with other
+ * params, its settings the same, however many. */
+const shopOver = (count: number, kept?: KeptSheet): SheetSetup => {
+  const days = daysUpTo(today, count);
+  const last = count - 1;
+  return setupOf(
     "shop",
     "Shop",
-    { today, days: days.length },
-    { name: "Day", setting: DAYS_BACK, min: 0, max: days.length - 1, back: true },
+    { today, days: count } satisfies ShopParams,
+    { name: "Day", setting: DAYS_BACK, min: 0, max: last, back: true },
     observationsOf(
       {
         list: days,
         measured: { unit: "day", positions: days.map((day) => daysBetween(days[0], day)) },
       },
       DAYS_BACK,
-      (back) => days[days.length - 1 - clamp(back, 0, days.length - 1)],
+      (back) => days[last - clamp(back, 0, last)],
     ),
-  ),
+    kept,
+  );
+};
+
+/** The playground's sheets as first shown: the shop over the last two weeks, and the dice over
+ * 30 runs (their seeds, only counted). */
+export const SETUPS: Record<SheetId, SheetSetup> = {
+  shop: shopOver(DAYS.default),
   dice: setupOf(
     "dice",
     "Dice",
@@ -135,3 +143,18 @@ export const SETUPS: Record<SheetId, SheetSetup> = {
     ),
   ),
 };
+
+/** The shop's setups by their days, each made once. */
+const shops = new Map([[DAYS.default, SETUPS.shop]]);
+
+/** The shop over as many days (see shopOver): the same object each time it is asked for. */
+export const shopSetup = (count: number): SheetSetup => {
+  let setup = shops.get(count);
+  if (setup === undefined) shops.set(count, (setup = shopOver(count, SETUPS.shop.kept)));
+  return setup;
+};
+
+/** The setup a sheet drawn was opened with (see SheetHandle.params): another than the page asks
+ * for now, while that one opens (see useSheet). */
+export const setupOfDrawn = (id: SheetId, { params }: SheetHandle): SheetSetup =>
+  id === "shop" ? shopSetup((params as ShopParams).days) : SETUPS[id];

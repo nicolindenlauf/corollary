@@ -926,6 +926,9 @@ export type Handle<S, E extends string> = {
  * the settings and calculates while retained. Implemented: handles/sheet.ts (the React
  * entry's useSheet retains it while it is drawn). */
 export type SheetHandle = Handle<SheetState, SheetEvent> & {
+  /** The params it was opened with (see Engine.open): e.g. what a page drawing it while the
+   * sheet replacing it opens (see useSheet) draws beside it. */
+  params: unknown;
   /** A table's handle: its columns and rows as the settings show them. */
   table: (id: string) => TableHandle;
   /** A widget's handle: its entries. */

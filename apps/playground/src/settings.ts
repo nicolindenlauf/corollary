@@ -1,6 +1,7 @@
 /**
  * What the playground keeps in tare (in the browser's storage, as deviations from defaults):
- * what it shows (the sheet, the language, how far the arrows reach, the day and the run shown),
+ * what it shows (the sheet, the language, how far the arrows reach, the days the shop is observed
+ * over, the day and the run shown),
  * and each sheet's settings (see SheetSettings), each one key at its path under the sheet's id:
  *
  *   <sheet>/autoHide
@@ -26,6 +27,8 @@ export const SHEET = setting<SheetId>("view/sheet", { default: "shop" });
 export const VIEWER = setting<LanguageId>("view/language", { default: "en" });
 /** How many links away from a value its arrows reach, each way. */
 export const LINK_DEPTH = setting("view/linkDepth", { default: 1 });
+/** How many days up to today the shop is observed over: its sheet's params, opened anew. */
+export const DAYS = setting("view/days", { default: 14 });
 /** The day the shop shows, as days before today; the run the dice show, by its seed. */
 export const DAYS_BACK = setting("view/daysBack", { default: 0 });
 export const RUN = setting("view/run", { default: 30 });

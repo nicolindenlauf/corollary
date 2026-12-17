@@ -113,6 +113,7 @@ export class SheetHandleImpl implements SheetHandle {
   private readonly engine: EngineParts;
   /** Which sheet it is (see SheetLoader), its key (see sheetKey), and its definition. */
   private readonly request: SheetRequest;
+  readonly params: unknown;
   private readonly key: string;
   private readonly def: SheetSpec;
   /** The sheet as declared (see SheetState.def). */
@@ -154,6 +155,7 @@ export class SheetHandleImpl implements SheetHandle {
   constructor(engine: EngineParts, request: SheetRequest, def: SheetDef, options: OpenOptions) {
     this.engine = engine;
     this.request = request;
+    this.params = request.params;
     this.key = sheetKey(request);
     this.declared = def;
     this.def = specOf(def);

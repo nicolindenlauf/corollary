@@ -1,8 +1,9 @@
 /**
  * The playground: a sheet at a time (the shop over days, the dice over runs), its widgets above
  * its table, the arrows between their values around them. Its bar chooses the sheet, the
- * language, the observation shown, auto-hiding and how far arrows reach, and undoes, redoes and
- * resets the sheet's settings (kept in tare, see settings.ts).
+ * language, the days the shop is observed over, the observation shown, auto-hiding and how far
+ * arrows reach, and undoes, redoes and resets the sheet's settings (kept in tare, see
+ * settings.ts).
  */
 import { slotsOf, type HistoryTarget, type SheetHandle } from "@nico.lindenlauf/corollary";
 import {
@@ -15,16 +16,19 @@ import {
 import { tare } from "@nico.lindenlauf/tare";
 import { useRead } from "@nico.lindenlauf/tare/react";
 import { type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { engine, SETUPS, type SheetSetup } from "./engine.tsx";
+import { engine, SETUPS, setupOfDrawn, shopSetup, type SheetSetup } from "./engine.tsx";
 import { setViewerLanguage, type LanguageId } from "./kinds.ts";
-import { LINK_DEPTH, SHEET, VIEWER } from "./settings.ts";
+import { DAYS, LINK_DEPTH, SHEET, VIEWER } from "./settings.ts";
 import { OpenHistory } from "./shown.ts";
 import { HistoryDialog } from "./slots.tsx";
 import { TableView } from "./table.tsx";
 import { WidgetView } from "./widget.tsx";
 
 export const App = () => {
-  const setup = SETUPS[useRead(SHEET)];
+  const id = useRead(SHEET);
+  const days = useRead(DAYS);
+  // Over other days it is the same page: the shop drawn stays until the new one has opened.
+  const setup = id === "shop" ? shopSetup(days) : SETUPS[id];
   const language = useRead(VIEWER);
   // The language sorts what depends on it: the sheet is opened anew in it.
   setViewerLanguage(language);
@@ -65,7 +69,7 @@ const SheetPage = ({ setup }: { setup: SheetSetup }) => {
   const { tables, widgets } = sheet.get().def;
   return (
     <Links sheet={sheet}>
-      <Toolbar sheet={sheet} setup={setup} />
+      <Toolbar sheet={sheet} setup={setupOfDrawn(setup.id, sheet)} />
       <OpenHistory value={setOpened}>
         <main>
           <div className="widgets">
@@ -98,8 +102,19 @@ const Toolbar = ({ sheet, setup }: { sheet: SheetHandle; setup: SheetSetup }) =>
   // Undo and redo follow any change of the sheet's settings.
   useRead(kept.scope);
   const depth = useRead(LINK_DEPTH);
+  const days = useRead(DAYS);
   return (
     <div className="toolbar">
+      {setup.id === "shop" && (
+        <label>
+          Over
+          <select value={days} onChange={(event) => tare.write(DAYS, Number(event.target.value))}>
+            <option value={7}>7 days</option>
+            <option value={14}>14 days</option>
+            <option value={28}>28 days</option>
+          </select>
+        </label>
+      )}
       <label>
         {over.name}
         <input
