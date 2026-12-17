@@ -30,6 +30,26 @@ import type { SheetSpec, TableSpec, WidgetSpec } from "./spec.ts";
  * slotKey), and whether over time (somewhere on the way, see shownDepsOf). */
 type SlotDep = { from: string; overTime: boolean };
 
+/** A slot's read of one of a family of widgets (see widgetFamily): which it is of the sheet's
+ * (`key`, see Chosen), where the value choosing it is (a column of the reader's row, or a
+ * widget's entry), and the read. */
+export type FamilyRead = {
+  key: string;
+  by: ValuePlace;
+  read: Extract<Read, { from: "family" }>;
+};
+
+/** A family read's key (see FamilyRead): its slot's key, which of its formulas (see
+ * ColumnDef.nested), and the read's name there. */
+const familyKey = (slot: string, nested: boolean, name: string) =>
+  `${slot}\n${nested ? "nested" : "own"}\n${name}`;
+
+/** Of reads of one of a family of widgets (by FamilyRead.key), the widgets of it each reads
+ * now: those the value choosing it names (a column's, in any of its rows), as the page has it
+ * (see handles/chosen.ts). The arrows go to those only (see shownDepsOf); a read not there, to
+ * every widget it can name. */
+export type Chosen = ReadonlyMap<string, readonly string[]>;
+
 /** A slot as the graph holds it: a column of a table, or an entry of a widget. An entry is
  * `local` where each calculation worker reading it calculates it itself: one of the "function"
  * kind (functions don't cross between the page and its workers, see protocol.ts), or one reading
@@ -93,6 +113,8 @@ export class SheetGraph {
   /** Every slot, by its key (see slotKey). */
   private readonly slots = new Map<string, ValuePlace>();
   private readonly slotDeps = new Map<string, SlotDep[]>();
+  private readonly familiesOf = new Map<string, FamilyRead[]>();
+  private families: FamilyRead[] | null = null;
 
   constructor(spec: SheetSpec) {
     this.spec = spec;
@@ -683,34 +705,86 @@ export class SheetGraph {
 
   /** The slots a slot reads directly (see SlotDep), by both its formulas (see
    * ColumnDef.nested): a column's, of whichever row (what nests its table among them, see
-   * nestingOf), and a widget's entries, each as the read picks it (see WidgetPick). */
-  slotReadsOf(key: string): SlotDep[] {
+   * nestingOf), and a widget's entries, each as the read picks it (see WidgetPick); of a family
+   * of widgets, what chooses one, and the widgets `chosen` says it chooses now (each it can
+   * name, as declared, without). */
+  slotReadsOf(key: string, chosen?: Chosen): SlotDep[] {
+    const choosing =
+      chosen !== undefined && this.familyReadsOf(key).some((family) => chosen.has(family.key));
+    if (choosing) return this.chosenDepsOf(key, chosen);
     let deps = this.slotDeps.get(key);
-    if (deps !== undefined) return deps;
-    deps = merged(
-      this.slotReads(key).flatMap(({ spec: read, keys, column }) =>
-        keys.map((dep) => ({
-          from: dep,
-          overTime: overTime(read) && (column === null || dep === column),
-        })),
+    if (deps === undefined) this.slotDeps.set(key, (deps = this.chosenDepsOf(key, new Map())));
+    return deps;
+  }
+
+  /** The slots a slot reads directly (see slotReadsOf), of the families of widgets it reads
+   * those `chosen` says. */
+  private chosenDepsOf(key: string, chosen: Chosen): SlotDep[] {
+    const families = new Map(this.familyReadsOf(key).map((family) => [family.key, family]));
+    return merged(
+      [false, true].flatMap((nested) =>
+        [...this.readsOf(key, nested)].flatMap(([name, { spec: read, keys, column }]) => {
+          const family = families.get(familyKey(key, nested, name));
+          const widgets = family === undefined ? undefined : chosen.get(family.key);
+          const by = family === undefined ? null : slotKey(family.by);
+          return keys.flatMap((dep) => {
+            // Of a family: what chooses one, and the widgets it chooses.
+            if (widgets !== undefined && dep !== by) {
+              const place = this.slotOf(dep);
+              if ("widget" in place && !widgets.includes(place.widget)) return [];
+            }
+            return [{ from: dep, overTime: overTime(read) && (column === null || dep === column) }];
+          });
+        }),
       ),
     );
-    this.slotDeps.set(key, deps);
-    return deps;
+  }
+
+  /** Every read of one of a family of widgets (see FamilyRead), of every slot. */
+  familyReads(): FamilyRead[] {
+    return (this.families ??= [...this.slots.keys()].flatMap((key) => this.familyReadsOf(key)));
+  }
+
+  /** A slot's reads of one of a family of widgets (see FamilyRead), by both its formulas (see
+   * ColumnDef.nested). */
+  private familyReadsOf(key: string): FamilyRead[] {
+    let found = this.familiesOf.get(key);
+    if (found !== undefined) return found;
+    const place = this.slotOf(key);
+    found = [false, true].flatMap((nested) =>
+      [...this.readsOf(key, nested)].flatMap(([name, { spec }]) =>
+        spec.from !== "family"
+          ? []
+          : [
+              {
+                key: familyKey(key, nested, name),
+                by:
+                  "column" in spec.by && "table" in place
+                    ? { table: place.table, column: spec.by.column }
+                    : (spec.by as { widget: string; entry: string }),
+                read: spec,
+              },
+            ],
+      ),
+    );
+    this.familiesOf.set(key, found);
+    return found;
   }
 
   /** The shown slots a slot is calculated from directly, looking through those left out
    * (`hidden`, by key: auto-hiding's, e.g. an adjusted result through an adjusted value no
    * setting adjusts): over time where a read on the way is, or an averaged slot (`averaged`,
-   * by key) is evaluated over several observations of what it reads. */
+   * by key) is evaluated over several observations of what it reads; of the families of widgets
+   * on the way, those `chosen` says (see slotReadsOf). */
   shownDepsOf(
     key: string,
     averaged: ReadonlySet<string> = new Set(),
     hidden: ReadonlySet<string> = new Set(),
+    chosen?: Chosen,
   ): SlotDep[] {
     const found: SlotDep[] = [];
     const visit = (from: string, overTime: boolean, seen: Set<string>) => {
-      for (const dep of this.slotReadsOf(from)) {
+      for (const dep of this.slotReadsOf(from, chosen)) {
         const through = { ...dep, overTime: overTime || dep.overTime };
         // A shown slot ends the way there; a left-out one is looked through.
         if (!hidden.has(dep.from)) found.push(through);
@@ -728,10 +802,11 @@ export class SheetGraph {
     key: string,
     averaged: ReadonlySet<string> = new Set(),
     hidden: ReadonlySet<string> = new Set(),
+    chosen?: Chosen,
   ): (Omit<SlotDep, "from"> & { to: string })[] {
     return [...this.slots.keys()].flatMap((other) => {
       if (hidden.has(other)) return [];
-      const dep = this.shownDepsOf(other, averaged, hidden).find((of) => of.from === key);
+      const dep = this.shownDepsOf(other, averaged, hidden, chosen).find((of) => of.from === key);
       return dep ? [{ to: other, overTime: dep.overTime }] : [];
     });
   }

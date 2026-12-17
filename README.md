@@ -450,7 +450,9 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
 - **Dependency arrows:** `<SheetLinks>` around the page, plus `useLinkTarget` on each column
   heading, each widget entry and each item's header, draws arrows from what the hovered slot
   reads and to what reads it, also between slots of one item (and of a slot focused or kept,
-  as `shownBy` says: `useLinkTarget` gives `keep`, for your app to call, e.g. on a click). An item may leave its arrows out
+  as `shownBy` says: `useLinkTarget` gives `keep`, for your app to call, e.g. on a click). Of a
+  family of widgets, they go to what chooses one and to the ones chosen now (a column's: those its
+  rows choose), following the choice as it changes. An item may leave its arrows out
   (`links`, at first as it declares, then as the viewer switches them). Every field of
   `<SheetLinks>` is required: spread `LINKS_DEFAULTS`, and change what you want:
   - `look`: colours (your CSS's custom properties follow your theme), widths, dashes, heads,

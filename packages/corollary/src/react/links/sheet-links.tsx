@@ -3,8 +3,8 @@
  * SheetLinksProps.arrows). */
 import type { Link, SheetHandle, SheetLinksProps, Target } from "../../api.ts";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { type SheetGraph, slotKey } from "../../engine/graph.ts";
-import { graphOf } from "../../handles/sheet.ts";
+import { type Chosen, type SheetGraph, slotKey } from "../../engine/graph.ts";
+import { chosenOf, graphOf } from "../../handles/sheet.ts";
 import { useHandle } from "../use-handle.ts";
 import { flexRender } from "../flex-render.ts";
 import { itemOf, keyOf, LinksContext, type LinksState, slotKeyOf } from "./context.ts";
@@ -89,13 +89,15 @@ const targetOf = (graph: SheetGraph, key: string): Target => {
 
 /** A target shown's links (see Link), `depth` deep each way: from the slots its own read, and to
  * those reading them; then from the slots those read, and to those reading those; … each slot
- * reached once, at its nearest; none between two of its own (an item's). */
+ * reached once, at its nearest; none between two of its own (an item's). Of a family of widgets,
+ * the ones chosen now (`chosen`), and what chooses them. */
 const linksOf = (
   graph: SheetGraph,
   shown: Target,
   depth: SheetLinksProps["depth"],
   averaged: ReadonlySet<string>,
   leftOut: ReadonlySet<string>,
+  chosen: Chosen,
 ): Link[] => {
   const own = new Set(targetSlots(graph, shown, leftOut));
   const reached = new Set(own);
@@ -113,7 +115,7 @@ const linksOf = (
     // A slot's links in and out together (the routing bundles them in the order found).
     for (const slot of new Set([...upstream, ...downstream])) {
       if (reads && upstream.includes(slot)) {
-        for (const dep of graph.shownDepsOf(slot, averaged, leftOut)) {
+        for (const dep of graph.shownDepsOf(slot, averaged, leftOut, chosen)) {
           if (own.has(dep.from)) continue;
           links.push({
             from: targetOf(graph, dep.from),
@@ -126,7 +128,7 @@ const linksOf = (
         }
       }
       if (readBy && downstream.includes(slot)) {
-        for (const dependant of graph.shownDependantsOf(slot, averaged, leftOut)) {
+        for (const dependant of graph.shownDependantsOf(slot, averaged, leftOut, chosen)) {
           if (own.has(dependant.to)) continue;
           links.push({
             from: targetOf(graph, slot),
@@ -194,12 +196,14 @@ export const SheetLinks = ({ sheet, children, ...config }: SheetLinksProps) => {
   );
   const { leftOut, unlinked } = useItemsShown(graph, sheet);
   const averaged = useHandle(sheet, (state) => state.averaged);
+  const choices = chosenOf(sheet);
+  const chosen = useSyncExternalStore(choices.subscribe, choices.get);
 
   const [value, edges] = useMemo((): [LinksState, Link[]] => {
     // Each link once: as the first target shown that has it has it.
     const drawn = new Set<string>();
     const edges = shown
-      .flatMap((target) => linksOf(graph, target, depth, averaged, leftOut))
+      .flatMap((target) => linksOf(graph, target, depth, averaged, leftOut, chosen))
       .filter(({ from, to }) => {
         const key = `${keyOf(from)}>${keyOf(to)}`;
         if (drawn.has(key) || [from, to].some((end) => unlinked.has(itemOf(end)))) return false;
@@ -208,7 +212,21 @@ export const SheetLinks = ({ sheet, children, ...config }: SheetLinksProps) => {
       });
     const now = { shown, links: edges };
     return [{ now, kept: new Set(kept.map(keyOf)), enter, leave, keep, told, anchors }, edges];
-  }, [graph, shown, kept, enter, leave, keep, averaged, leftOut, unlinked, told, anchors, depth]);
+  }, [
+    graph,
+    shown,
+    kept,
+    enter,
+    leave,
+    keep,
+    averaged,
+    leftOut,
+    unlinked,
+    chosen,
+    told,
+    anchors,
+    depth,
+  ]);
 
   const geometry = useLinkGeometry(edges, config);
 

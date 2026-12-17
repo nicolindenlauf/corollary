@@ -28,6 +28,7 @@ import type {
   WidgetHandle,
 } from "../api.ts";
 import { type QueryClient, QueryObserver } from "@tanstack/query-core";
+import { ChosenHandle } from "./chosen.ts";
 import type { Pool } from "../compute/pool.ts";
 import { sheetKey, type SheetRequest } from "../compute/protocol.ts";
 import { type Calculations, Sheet } from "../compute/sheet.ts";
@@ -108,8 +109,16 @@ export const graphOf = (sheet: SheetHandle): SheetGraph => {
   return sheet.graph;
 };
 
+/** Which widgets a sheet's reads of families of widgets read now (see ChosenHandle), for the
+ * engine's own (its arrows), as `graphOf`. */
+export const chosenOf = (sheet: SheetHandle): ChosenHandle => {
+  if (!(sheet instanceof SheetHandleImpl)) throw new Error("A sheet the engine didn't open");
+  return sheet.chosen;
+};
+
 export class SheetHandleImpl implements SheetHandle {
   readonly graph: SheetGraph;
+  readonly chosen: ChosenHandle;
   private readonly engine: EngineParts;
   /** Which sheet it is (see SheetLoader), its key (see sheetKey), and its definition. */
   private readonly request: SheetRequest;
@@ -162,6 +171,7 @@ export class SheetHandleImpl implements SheetHandle {
     this.source = options.settings;
     this.observations = options.observations;
     this.graph = new SheetGraph(this.def);
+    this.chosen = new ChosenHandle(this.owner, this.graph);
     const templates = sheetTemplates(this.def, engine.config.templates);
     this.sockets = socketsOf(this.def, this.source, options.onRequest);
     const { tables, widgets } = this.def;

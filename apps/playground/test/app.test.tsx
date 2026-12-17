@@ -55,6 +55,79 @@ it("draws arrows from what a value reads and to what reads it, while hovered or 
   await expect.poll(strokes).toBeGreaterThan(0);
 });
 
+it("draws arrows to the one of a family of widgets chosen now", async () => {
+  /** Whether a slot's element is related to the arrows shown (see toldClass). */
+  const related = (key: string) =>
+    document.querySelector(`[data-link="${key}"]`)?.classList.contains("related") ?? false;
+  const screen = await render(<App />);
+  const home = screen.getByText("VAT at home", { exact: true });
+  await expect.element(home).toBeVisible();
+  await expect.poll(() => document.querySelector(".activity")?.textContent).toBe("Up to date");
+
+  await home.hover();
+  await expect.poll(() => related("region-eu/vat")).toBe(true);
+  expect(related("market/home")).toBe(true);
+  expect(related("region-us/vat")).toBe(false);
+
+  // Chosen anew, the arrows follow.
+  tare.write("shop/widgets/market/entries/home/input", "us");
+  await expect.poll(() => related("region-us/vat")).toBe(true);
+  expect(related("region-eu/vat")).toBe(false);
+
+  // A column's, to those its rows choose: here both.
+  await screen.getByRole("button", { name: /^With VAT/ }).hover();
+  await expect.poll(() => related("region-eu/factor") && related("region-us/factor")).toBe(true);
+});
+
+it("keeps the arrows to the one chosen while the choice is calculated again", async () => {
+  const { id, params, options, kept } = SETUPS.shop;
+  const shop = await engine.open(id, params, options);
+  shop.retain();
+  /** The region widgets' entries at the arrows' ends, each time they were drawn. */
+  const drawn: string[] = [];
+  const told: typeof LINKS_DEFAULTS.told = {
+    ...LINKS_DEFAULTS.told,
+    target: (target, now) => {
+      const regions = now.links.flatMap(({ from }) =>
+        from.in === "widget" && from.item.startsWith("region-") ? [from.item] : [],
+      );
+      if (now.shown.length > 0) drawn.push(regions.join(" "));
+      return LINKS_DEFAULTS.told.target(target, now);
+    },
+  };
+  const HomeVat = () => {
+    const { props } = useLinkTarget({ in: "widget", item: "market", entry: "homeVat" });
+    return <h2 {...props}>VAT at home</h2>;
+  };
+  const screen = await render(
+    <SheetLinks {...LINKS_DEFAULTS} sheet={shop} told={told}>
+      <HomeVat />
+    </SheetLinks>,
+  );
+  const homeVat = shop.widget("market").cell("homeVat");
+  const vat = () => {
+    const state = homeVat.get();
+    return state.status === "ready" ? state.value : state.status;
+  };
+  await expect.poll(vat).toBe(19);
+  await screen.getByRole("heading").hover();
+  await expect.poll(() => drawn.at(-1)).toBe("region-eu");
+
+  // A filter used in calculations: the home region is worked out again, and comes out the same.
+  drawn.length = 0;
+  const filter = ["tables", "products", "columns", "price", "filter"] as const;
+  kept.onRequest([{ path: filter, value: { min: 0.1 } }]);
+  shop.widget("region-eu").enter("vat", 20);
+  await expect.poll(vat).toBe(20);
+  expect(drawn.filter((regions) => regions !== "region-eu")).toEqual([]);
+
+  // Another one chosen: from the one before to it, never to none.
+  shop.widget("market").enter("home", "us");
+  await expect.poll(() => drawn.at(-1)).toBe("region-us");
+  expect(drawn).not.toContain("");
+  shop.release();
+});
+
 it("shows no arrows of what is taken out under the pointer, or with the focus", async () => {
   const { id, params, options } = SETUPS.shop;
   const shop = await engine.open(id, params, options);
