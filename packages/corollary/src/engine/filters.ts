@@ -112,6 +112,10 @@ export const sortKeyOf = (column: FieldColumn, value: unknown): SortKey => {
   return comparable(column.kind, value);
 };
 
+/** Texts in order, the numbers in them by size: one collator for all (made anew for each two
+ * texts, sorting a long table took most of its time). */
+const { compare: compareTexts } = new Intl.Collator(undefined, { numeric: true });
+
 /** Two present keys in order: numbers by size, keys of several numbers by each in turn,
  * anything else as text (its numbers by size). */
 const ascending = (a: Exclude<SortKey, null>, b: Exclude<SortKey, null>): number => {
@@ -122,7 +126,7 @@ const ascending = (a: Exclude<SortKey, null>, b: Exclude<SortKey, null>): number
   }
   return typeof a === "number" && typeof b === "number"
     ? a - b
-    : String(a).localeCompare(String(b), undefined, { numeric: true });
+    : compareTexts(String(a), String(b));
 };
 
 /** Ascending; missing values always last. */

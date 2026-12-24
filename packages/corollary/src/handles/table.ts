@@ -862,7 +862,13 @@ export class TableHandleImpl
       },
       range: () => {
         const numbers = values().filter((value): value is number => typeof value === "number");
-        return numbers.length === 0 ? undefined : [Math.min(...numbers), Math.max(...numbers)];
+        // Of a long table, too many to spread.
+        return numbers.length === 0
+          ? undefined
+          : numbers.reduce<[number, number]>(
+              ([min, max], number) => [Math.min(min, number), Math.max(max, number)],
+              [Infinity, -Infinity],
+            );
       },
       fields: () => (this.sheet === null ? [] : fieldChoices(this.sheet, this.id, column)),
       optionValue: (field, code) =>

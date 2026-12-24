@@ -148,44 +148,80 @@ type Calculation = {
 
 /** Where a calculation goes: at the first place any of its wanters wants it, and what it needs
  * just before it. */
-const priorityOf = (calculation: Calculation) => Math.min(...calculation.wanters.values());
+const priorityOf = ({ wanters }: Calculation) => {
+  // One read by every row of a long table has as many wanters: too many to spread.
+  let first = Infinity;
+  for (const priority of wanters.values()) first = Math.min(first, priority);
+  return first;
+};
 
 /** What an item's key names but what hides its rows (see Sheet.hiding) and what it depends on
  * (see treeItem, widgetItem): a table's tree or a widget at an observation. Items alike in it are
  * of the same values, of sheets before and after a change (see Sheet.seed). */
 const placeOf = (queryKey: readonly unknown[]) => JSON.stringify(queryKey.slice(0, 6));
 
+/** Items' queries of one place (see placeOf), by a column and what it depends on (see alikeBy). */
+type Alike = Map<string, Set<Query>>;
+
+/** What items sharing a column's values are kept by: the column, and what it depends on
+ * (`part`, see TreeParts). */
+const alikeBy = (column: string, part: string) => `${column}\u0000${part}`;
+
 /** The items an engine is calculating (see createEngine), each once for every sheet and item
  * wanting it, by its query's hash; who waits for values of an item to arrive (see Sheet.ready),
  * told whenever its query in `client`, the engine's query cache, changes; and the trees' and
- * widgets' queries there by place (see placeOf): looked for among all of them, each item of a
- * long table would walk through every other's. */
+ * widgets' queries there by place and by what each of their columns depends on (see TreeParts):
+ * where a new item finds the values it doesn't have to calculate (see Sheet.seed), however many
+ * there were before it. */
 export class Calculations {
   readonly running = new Map<string, Calculation>();
   readonly waiters = new Map<string, Set<() => void>>();
-  private readonly places = new Map<string, Set<Query>>();
+  private readonly places = new Map<string, Alike>();
+  /** Where each query is in `places`. */
+  private readonly kept = new Map<Query, { place: string; columns: string[] }>();
 
   constructor(client: QueryClient) {
     client.getQueryCache().subscribe(({ type, query }) => {
-      if (type === "added" || type === "removed") this.keep(query, type === "added");
+      if (type === "removed") this.forget(query);
+      else if (!this.kept.has(query)) this.keep(query);
       for (const waiter of this.waiters.get(query.queryHash) ?? []) waiter();
     });
   }
 
-  private keep(query: Query, added: boolean) {
-    const [of, , kind] = query.queryKey;
-    if (of !== "item" || kind === "values") return;
+  /** Keeps a query by what its columns depend on, once its data says it (see ItemData). */
+  private keep(query: Query) {
+    if (query.queryKey[0] !== "item") return;
+    const parts = (query.state.data as ItemData | undefined)?.parts;
+    if (parts === undefined || parts === null) return;
     const place = placeOf(query.queryKey);
-    const there = this.places.get(place) ?? new Set();
-    if (added) there.add(query);
-    else there.delete(query);
-    if (there.size > 0) this.places.set(place, there);
-    else this.places.delete(place);
+    const columns = Object.entries(parts.columns).map(([column, part]) => alikeBy(column, part));
+    this.kept.set(query, { place, columns });
+    let there = this.places.get(place);
+    if (there === undefined) this.places.set(place, (there = new Map()));
+    for (const column of columns) {
+      const queries = there.get(column);
+      if (queries === undefined) there.set(column, new Set([query]));
+      else queries.add(query);
+    }
   }
 
-  /** The items in the query cache of the same place as `item` (see placeOf), itself among them. */
-  alike(item: SheetItem): Iterable<Query> {
-    return this.places.get(placeOf(item.queryKey)) ?? [];
+  private forget(query: Query) {
+    const kept = this.kept.get(query);
+    if (kept === undefined) return;
+    this.kept.delete(query);
+    const there = this.places.get(kept.place)!;
+    for (const column of kept.columns) {
+      const queries = there.get(column)!;
+      queries.delete(query);
+      if (queries.size === 0) there.delete(column);
+    }
+    if (there.size === 0) this.places.delete(kept.place);
+  }
+
+  /** The items in the query cache of the same place as `item` (see placeOf); none where there
+   * are none. */
+  alike(item: SheetItem): Alike | undefined {
+    return this.places.get(placeOf(item.queryKey));
   }
 
   /** Gives a calculation its place in the queue, and what it needs theirs, each once: items
@@ -814,7 +850,8 @@ export class Sheet {
     if (target.kind === "tree" && rows.size > 0) {
       let log = this.arrivals.get(target.table);
       if (log === undefined) this.arrivals.set(target.table, (log = []));
-      log.push(...rows);
+      // Of a large tree, too many to spread.
+      for (const row of rows) log.push(row);
     }
     this.bump(topics);
   }
@@ -1155,24 +1192,36 @@ export class Sheet {
     const seeded: ItemData = { values: {}, log: [], parts: item.parts, complete: false };
     const { parts } = item;
     if (parts === null) return seeded;
+    const alike = this.input.calculations.alike(item);
+    if (alike === undefined) return seeded;
+    const { target } = item;
     // Those of the same tree (a widget's one row) at the same observation (see treeItem,
-    // widgetItem).
-    for (const other of this.input.calculations.alike(item)) {
-      const found = other.state.data as ItemData | undefined;
-      if (found === undefined || other.queryHash === item.hash) continue;
-      for (const [id, value] of Object.entries(found.values)) {
-        if (id in seeded.values) continue;
-        const { row, column } = parseId(id);
-        // Not a made row's (see `full`): its data is its maker's value's, which its key doesn't
-        // tell (the workers keep its values by its data, see ValueKeys.made).
-        if (
-          parts.rows[row] !== undefined &&
-          found.parts !== null &&
-          found.parts.columns[column] === parts.columns[column] &&
-          found.parts.rows[row] === parts.rows[row]
-        ) {
+    // widgetItem). Not a made row's (see `full`): its data is its maker's value's, which its key
+    // doesn't tell (the workers keep its values by its data, see ValueKeys.made).
+    for (const [column, part] of Object.entries(parts.columns)) {
+      const slot =
+        target.kind === "tree"
+          ? columnKey(target.table, column)
+          : target.kind === "widget"
+            ? entryKey(target.id, column)
+            : null;
+      const others = alike.get(alikeBy(column, part));
+      if (slot === null || others === undefined) continue;
+      const left = new Map(
+        Object.keys(parts.rows).flatMap((row) =>
+          this.variants(slot).map((how) => [valueId(row, column, how), row] as const),
+        ),
+      );
+      for (const other of others) {
+        if (left.size === 0) break;
+        const found = other.state.data as ItemData | undefined;
+        if (found === undefined || found.parts === null || other.queryHash === item.hash) continue;
+        for (const [id, row] of left) {
+          const value = found.values[id];
+          if (value === undefined || found.parts.rows[row] !== parts.rows[row]) continue;
           seeded.values[id] = value;
           seeded.log.push(id);
+          left.delete(id);
         }
       }
     }
@@ -1546,7 +1595,8 @@ export class Sheet {
     const { byMaker } = this.full(table);
     const keys = [...this.loaded(table).keys()];
     // Those made may make some in turn: they are gone through too.
-    if (byMaker.size > 0) for (const key of keys) keys.push(...(byMaker.get(key) ?? []));
+    if (byMaker.size > 0)
+      for (const key of keys) for (const made of byMaker.get(key) ?? []) keys.push(made);
     return keys;
   }
 

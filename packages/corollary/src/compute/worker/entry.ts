@@ -39,7 +39,7 @@ import {
 } from "../protocol.ts";
 import { createObservationStore, type ObservationStore } from "./observations.ts";
 import { Evaluator, Needs } from "./evaluator.ts";
-import { createTraceStore, type TraceStore } from "./traces.ts";
+import { createTraceStores, type TraceStore } from "./traces.ts";
 import { specOf } from "../../engine/spec.ts";
 import { slotKey, type ValuePlace } from "../../engine/graph.ts";
 
@@ -53,9 +53,19 @@ const scope = () =>
 const post = (message: FromWorker) => scope().postMessage(message);
 
 type Session = { graph: SheetGraph; evaluator: Evaluator };
+/** A session given, by the sheet it is of (its key, see sheetKey): its sheet's graph (the same for
+ * every session of it; null once it couldn't be made: the next session's is made anew, e.g. as the
+ * viewer retries), and the session itself. */
+type Opened = { sheet: string; graph: Promise<SheetGraph> | null; session: Promise<Session> };
 
-/** The worker as runWorker started it: its config, and its series' observations in memory. */
-let running: { config: WorkerConfig; observations: ObservationStore } | null = null;
+/** The worker as runWorker started it: its config, and its series' observations and traces in
+ * memory. */
+let running: {
+  config: WorkerConfig;
+  observations: ObservationStore;
+  /** A sheet's trace store (see traces.ts), by its key (see sheetKey): its sessions' alike. */
+  tracesOf: (sheet: string) => TraceStore;
+} | null = null;
 const started = () => {
   if (running === null) throw new Error("The worker isn't running (see runWorker)");
   return running;
@@ -64,9 +74,7 @@ const started = () => {
 let setup: WorkerSetup | null = null;
 /** The app's loader of series' observations (see WorkerConfig.series); none without one. */
 let loader: SeriesLoader | null = null;
-/** Each sheet's trace store (see traces.ts), by its key (see sheetKey): its sessions' alike. */
-const tracesBySheet = new Map<string, TraceStore>();
-const sessions = new Map<string, Promise<Session>>();
+const sessions = new Map<string, Opened>();
 const wiresById = new Map<string, Wires["tables"]>();
 /** The sheets whose scripts this worker has loaded (by id), and its loads waiting for their
  * turn. */
@@ -91,24 +99,18 @@ const sheetOf = async ({ id, params }: SheetRequest) => {
   }
 };
 
-const open = async (data: SessionData): Promise<Session> => {
+const open = async (data: SessionData, of: Promise<SheetGraph>): Promise<Session> => {
   if (setup === null) throw new Error("A session before the worker's setup");
-  const { config, observations: inMemory } = started();
+  const { config, observations: inMemory, tracesOf } = started();
   // Its loaded rows as they are now: no session may use them by the time its sheet has loaded.
   const wires = wiresById.get(data.wires);
   if (wires === undefined) throw new Error(`A session of loaded rows not sent: ${data.wires}`);
-  const spec = specOf(await sheetOf(data.sheet));
-  const graph = new SheetGraph(spec);
+  const graph = await of;
+  const { spec } = graph;
   const rows = treesOf(spec.tables, wires);
   if (loader === null && spec.tables.some((table) => graph.tableSeriesReads(table.id).length > 0))
     throw new Error("A sheet reading a series, without a loader (see WorkerConfig.series)");
   const { settings, pinned, inputs } = data;
-  const key = sheetKey(data.sheet);
-  let traces = tracesBySheet.get(key);
-  if (traces === undefined) {
-    traces = createTraceStore(config);
-    tracesBySheet.set(key, traces);
-  }
   // A series' newest observation loaded again in another version since it came into memory:
   // forgotten.
   for (const [table, ofTable] of rows)
@@ -127,7 +129,7 @@ const open = async (data: SessionData): Promise<Session> => {
     unavailable: data.unavailable,
     order: new ObservationOrder(data.observations),
     rows,
-    traces,
+    traces: tracesOf(sheetKey(data.sheet)),
     observations: inMemory,
     largeRemembered: config.largeRemembered,
   });
@@ -371,7 +373,7 @@ const load = async (item: number, needs: Needs) => {
  * rest needs; then the next item. */
 const attempt = async (sessionId: string, task: Task) => {
   try {
-    const session = await sessions.get(sessionId);
+    const session = await sessions.get(sessionId)?.session;
     if (session === undefined) throw new Error(`An item of an unknown session ${sessionId}`);
     const needs = new Needs();
     const { target } = task;
@@ -416,7 +418,11 @@ const attempt = async (sessionId: string, task: Task) => {
 export const runWorker = (config: WorkerConfig) => {
   if (running !== null) throw new Error("A worker run twice");
   register(config);
-  running = { config, observations: createObservationStore(config.observationMemory) };
+  running = {
+    config,
+    observations: createObservationStore(config.observationMemory),
+    tracesOf: createTraceStores(config),
+  };
   scope().addEventListener("message", onMessage);
   // Its own scripts have loaded (its modules evaluated): the next worker may load its own, and
   // it takes its first item.
@@ -439,10 +445,18 @@ const onMessage = ({ data: message }: MessageEvent<ToWorker>) => {
       wiresById.delete(message.id);
       return;
     case "session": {
-      const session = open(message.session);
+      const sheet = sheetKey(message.session.sheet);
+      // Its sheet's as a session of it still open has it: a setting changed makes a new session.
+      const alike = [...sessions.values()].find((one) => one.sheet === sheet && one.graph !== null);
+      const graph =
+        alike?.graph ?? sheetOf(message.session.sheet).then((def) => new SheetGraph(specOf(def)));
+      const opened: Opened = { sheet, graph, session: open(message.session, graph) };
       // A failure is the items' (see attempt), not unhandled where none comes.
-      session.catch(() => {});
-      sessions.set(message.session.id, session);
+      graph.catch(() => {
+        opened.graph = null;
+      });
+      opened.session.catch(() => {});
+      sessions.set(message.session.id, opened);
       return;
     }
     case "close":

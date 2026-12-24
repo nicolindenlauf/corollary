@@ -816,16 +816,20 @@ export class SheetGraph {
     chosen?: Chosen,
   ): SlotDep[] {
     const found: SlotDep[] = [];
-    const visit = (from: string, overTime: boolean, seen: Set<string>) => {
+    // Those looked through, each way (over time, or not) once: however many ways lead there.
+    const seen = new Set<string>();
+    const visit = (from: string, overTime: boolean) => {
+      const way = `${overTime}|${from}`;
+      if (seen.has(way)) return;
+      seen.add(way);
       for (const dep of this.slotReadsOf(from, chosen)) {
         const through = { ...dep, overTime: overTime || dep.overTime };
         // A shown slot ends the way there; a left-out one is looked through.
-        if (!hidden.has(dep.from)) found.push(through);
-        else if (!seen.has(dep.from))
-          visit(dep.from, through.overTime, new Set([...seen, dep.from]));
+        if (hidden.has(dep.from)) visit(dep.from, through.overTime);
+        else found.push(through);
       }
     };
-    visit(key, averaged.has(key), new Set([key]));
+    visit(key, averaged.has(key));
     return merged(found);
   }
 

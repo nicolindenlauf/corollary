@@ -107,11 +107,11 @@ export class Needs {
   readonly values: WantedValue[] = [];
   readonly rows: WantedRows[] = [];
 
-  /** Everything of `other` too. */
+  /** Everything of `other` too (over a long history, too much to spread). */
   add(other: Needs) {
-    this.observations.push(...other.observations);
-    this.values.push(...other.values);
-    this.rows.push(...other.rows);
+    for (const one of other.observations) this.observations.push(one);
+    for (const one of other.values) this.values.push(one);
+    for (const one of other.rows) this.rows.push(one);
   }
 
   /** Whether it needs anything. */
@@ -240,7 +240,13 @@ export class Evaluator {
     this.keys = new ValueKeys(input);
     this.graph = input.graph;
     this.current = input.order.current;
-    this.trees = new Map([...input.rows].map(([table, tree]) => [table, tree.copy()]));
+    // Only a table whose rows column makes rows has any added (see `make`).
+    this.trees = new Map(
+      [...input.rows].map(([table, tree]) => [
+        table,
+        input.graph.rowsColumnOf(table) === null ? tree : tree.copy(),
+      ]),
+    );
     this.changeDates = changeDatesOf({
       graph: input.graph,
       order: input.order,

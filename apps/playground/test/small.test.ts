@@ -319,6 +319,17 @@ it("shows functions as their code, what is beside them as it is", async () => {
   release();
 });
 
+it("loads a sheet a worker couldn't load again, as the viewer retries", async () => {
+  const { sheet, release } = await open("gone");
+  const cell = sheet.table("t").cell(row("a"), "n");
+  await expect
+    .poll(() => cell.get())
+    .toMatchObject({ status: "failed", message: "Error: Its scripts are gone", retryable: true });
+  cell.retry();
+  await expect.poll(() => valueOf(cell)).toBe(1);
+  release();
+});
+
 it("names the value whose formula broke, of what reads it too", async () => {
   const { sheet, release } = await open("throwing");
   const fine = sheet.widget("w").cell("fine");

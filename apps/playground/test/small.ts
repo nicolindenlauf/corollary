@@ -489,12 +489,23 @@ const SHEETS: Record<string, (params: never) => SheetDef> = {
   mixed,
   showing,
   throwing,
+  // Not there the first time the worker loads it.
+  gone: () => given([{ id: "a", n: 1 }]),
 };
 
 export const smallSheet = (id: string, params: unknown) => SHEETS[id](params as never);
 
+/** How often the workers' sheets were asked for, by id (each worker its own). */
+const asked = new Map<string, number>();
+
 export const SMALL: SharedConfig = {
   kinds: KINDS,
   language: LANGUAGE,
-  sheets: async (id, params) => smallSheet(id, params),
+  sheets: async (id, params) => {
+    const times = (asked.get(id) ?? 0) + 1;
+    asked.set(id, times);
+    if (id === "gone" && typeof document === "undefined" && times === 1)
+      throw new Error("Its scripts are gone");
+    return smallSheet(id, params);
+  },
 };

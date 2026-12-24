@@ -17,6 +17,7 @@
  * Carte, ICFP 2018.
  */
 import type { WorkerConfig } from "../../api.ts";
+import { hash } from "../../engine/value-keys.ts";
 
 /** An LRU map of at most `limit` entries. */
 const lru = (limit: number) => {
@@ -44,18 +45,25 @@ export type TraceStore = {
   record: (key: string, value: unknown, large: boolean) => void;
 };
 
-/** A page's trace store (one per sheet, see sheetKey), as large as `config` says. */
-export const createTraceStore = (
+/** The trace stores of a worker's sheets, each by its key (see sheetKey): together as large as
+ * `config` says, whichever sheets the values are of (one opened anew with other params is
+ * another sheet, however often). */
+export const createTraceStores = (
   config: Pick<WorkerConfig, "valueMemory" | "largeValueMemory">,
-): TraceStore => {
+) => {
   const plain = lru(config.valueMemory);
   const large = lru(config.largeValueMemory);
-  return {
-    construct: (key) => {
-      if (plain.has(key)) return { value: plain.get(key) };
-      if (large.has(key)) return { value: large.get(key) };
-      return undefined;
-    },
-    record: (key, value, isLarge) => (isLarge ? large : plain).set(key, value),
+  return (sheet: string): TraceStore => {
+    const own = hash(sheet);
+    const keyOf = (key: string) => `${own}|${key}`;
+    return {
+      construct: (of) => {
+        const key = keyOf(of);
+        if (plain.has(key)) return { value: plain.get(key) };
+        if (large.has(key)) return { value: large.get(key) };
+        return undefined;
+      },
+      record: (key, value, isLarge) => (isLarge ? large : plain).set(keyOf(key), value),
+    };
   };
 };
