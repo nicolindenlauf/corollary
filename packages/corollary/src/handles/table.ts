@@ -59,7 +59,7 @@ import { columnKey } from "../engine/keys.ts";
 import { pathKeys } from "../engine/tree.ts";
 import type { ItemTemplatesOf } from "./templates.ts";
 import { averageState, editorState, inputTakes } from "./value.ts";
-import { inputOf } from "../engine/reads.ts";
+import { slotInput } from "../engine/reads.ts";
 import { kindOf } from "../engine/kinds.ts";
 import { slotOrder } from "../engine/settings.ts";
 
@@ -347,11 +347,12 @@ export class TableHandleImpl
   private listen(what: Listened, columns: string[]) {
     const sheet = this.sheet;
     if (sheet === null) return;
-    const key = [...new Set(columns)].join(" ");
+    const ids = [...new Set(columns)];
+    const key = JSON.stringify(ids);
     const known = this.listened.get(what);
     if (known?.key === key) return;
     known?.stop();
-    const topics: Topic[] = key === "" ? [] : key.split(" ").map((id) => columnTopic(this.id, id));
+    const topics: Topic[] = ids.map((id) => columnTopic(this.id, id));
     const stop = sheet.subscribeTo(topics, () => {
       if (what === "rows") this.rowsVersion += 1;
       this.schedule();
@@ -562,7 +563,7 @@ export class TableHandleImpl
     const empty = hideable.flatMap((column) =>
       this.columnsDecided.has(column.id) ? [column.id] : [],
     );
-    if (empty.join(" ") !== this.empty.join(" ")) {
+    if (!sameList(empty, this.empty)) {
       this.empty = empty.length === 0 ? NONE : empty;
       // Which columns show doesn't change the rows.
       setOptions(this.empty);
@@ -677,7 +678,7 @@ export class TableHandleImpl
   /** A column's input, of what is entered into it now (see ColumnInput); none where it reads
    * none. A row's value is entered over what is entered now (see ColumnSettings.input). */
   private columnInput(def: ColumnDef, entered: Record<string, unknown>): ColumnInput | null {
-    const input = inputOf(def.reads);
+    const input = slotInput(def);
     if (input === null) return null;
     const takes = (value: unknown) => inputTakes(def.kind, input, value);
     const editors = new Map<string, EditorState>();

@@ -23,7 +23,7 @@ import { kindOf } from "./kinds.ts";
 
 import { columnKey, entryKey } from "./keys.ts";
 import { codeOf } from "./code.ts";
-import { inputOf, type SeriesRead, widgetsRead } from "./reads.ts";
+import { inputOf, sameInput, type SeriesRead, slotInput, widgetsRead } from "./reads.ts";
 import type { SheetSpec, TableSpec, WidgetSpec } from "./spec.ts";
 
 /** A slot another is calculated from directly (see SheetGraph.slotReadsOf), by its key (see
@@ -106,6 +106,7 @@ export class SheetGraph {
   private readonly reads = new Map<string, Map<string, ResolvedRead>>();
   private readonly nestedReads = new Map<string, Map<string, ResolvedRead>>();
   private readonly gathered = new Map<string, ReadonlySet<string>>();
+  private readonly choosing = new Map<string, ReadonlySet<string>>();
   private readonly series = new Map<string, boolean>();
   private readonly tableSeries = new Map<string, SeriesRead[]>();
   private readonly observed = new Map<string, boolean>();
@@ -233,15 +234,19 @@ export class SheetGraph {
       const slot = node.spec;
       const resolved = resolveOf(key, table, slot.reads);
       const nested = slot.nested === undefined ? null : resolveOf(key, table, slot.nested.reads);
-      for (const reads of [resolved, ...(nested === null ? [] : [nested])])
-        if ([...reads.values()].filter((read) => read.spec.from === "input").length > 1)
+      const formulas = [slot.reads, slot.nested?.reads ?? {}];
+      for (const reads of formulas)
+        if (Object.values(reads).filter((read) => read.from === "input").length > 1)
           throw new Error(`${key} reads more than one input`);
+      const [own, below] = formulas.map(inputOf);
+      if (own !== null && below !== null && !sameInput(own, below))
+        throw new Error(
+          `${key} reads another input in its nested formula: what is entered is the slot's`,
+        );
       // What its input takes is checked: by its kind, or by the input itself.
-      for (const reads of [slot.reads, ...(slot.nested === undefined ? [] : [slot.nested.reads])]) {
-        const input = inputOf(reads);
-        if (input !== null && input.takes === null && kindOf(slot.kind).takes === undefined)
-          throw new Error(`${key} reads an input its kind ${slot.kind} checks nothing of`);
-      }
+      const input = slotInput(slot);
+      if (input !== null && input.takes === null && kindOf(slot.kind).takes === undefined)
+        throw new Error(`${key} reads an input its kind ${slot.kind} checks nothing of`);
       this.reads.set(key, resolved);
       if (nested !== null) this.nestedReads.set(key, nested);
       // Its place among the values: after every value it reads, of whichever row (itself
@@ -353,6 +358,12 @@ export class SheetGraph {
 
   private add(key: string, node: Node) {
     if (this.nodes.has(key)) throw new Error(`Duplicate value ${key}`);
+    const { kind, fields, sortField } = node.spec;
+    const sorting = fields?.find(({ id }) => id === sortField);
+    if (sortField !== undefined && sorting === undefined)
+      throw new Error(`${key} has no field ${sortField} to be sorted by`);
+    if (kind === "list" && sorting !== undefined && sorting.role !== "summed")
+      throw new Error(`${key} is a list: it sorts by a summed field, not ${sortField}`);
     this.nodes.set(key, node);
   }
 
@@ -663,30 +674,52 @@ export class SheetGraph {
   }
 
   /** Whether a slot's values (by its key, see slotKey) chart their history: its kind charts
-   * one (see kinds.ts; a structured value by what it sorts by, so with a sort field). A value
-   * has one to chart where it changes on more than one observation (see Sheet.showsHistory: one
-   * read through a filter used in calculations may, see changeDatesOf). */
+   * one (see kinds.ts; a structured value by what it sorts by, so with a sort field of
+   * numbers). A value has one to chart where it changes on more than one observation (see
+   * Sheet.showsHistory: one read through a filter used in calculations may, see changeDatesOf). */
   hasHistory(key: string): boolean {
-    const { kind, sortField } = this.node(key).spec;
+    const { kind, sortField, fields } = this.node(key).spec;
     const chart = kindOf(kind).chart;
-    return chart === "items" || chart === "sorted" ? sortField !== undefined : chart !== null;
+    if (chart !== "items" && chart !== "sorted") return chart !== null;
+    const field = fields?.find(({ id }) => id === sortField);
+    return field !== undefined && kindOf(field.kind).chart === "line";
+  }
+
+  /** The tables whose rows a value reads (see gatheredTablesOf), and those read to choose these,
+   * were every filter used in calculations that can be: what a column of one of them reads, one
+   * reading its own table's rows aside (it can't be, see refusesCalcFilter). */
+  private choosingTablesOf(key: string): ReadonlySet<string> {
+    let tables = this.choosing.get(key);
+    if (tables === undefined) {
+      const found = new Set(this.gatheredTablesOf(key));
+      // Those found on the way are gone through too.
+      for (const table of found)
+        for (const column of this.tableSpec(table).columns) {
+          const read = this.gatheredTablesOf(columnKey(table, column.id));
+          if (!read.has(table)) for (const other of read) found.add(other);
+        }
+      tables = found;
+      this.choosing.set(key, tables);
+    }
+    return tables;
   }
 
   /** Whether a column's filter can't be used in calculations: it would be circular (it leaves
    * rows of its table out of the entries reading that table's rows, so it can't depend on one
-   * of them), or it would make a table's rows change between observations (a rows column
-   * reading its table's rows, through anything, is the same at every observation, see
-   * checkMaking: a filter of a value that may change between them, one calculated from a
-   * series, the observation, or a table's rows, would change which rows it reads). */
+   * of them, nor on rows other tables' filters choose by one, see choosingTablesOf), or it would
+   * make a table's rows change between observations (a rows column reading its table's rows,
+   * through anything, is the same at every observation, see checkMaking: a filter of a value that
+   * may change between them, one calculated from a series, the observation, or a table's rows,
+   * would change which rows it reads). */
   refusesCalcFilter(table: string, column: string): boolean {
     const key = columnKey(table, column);
-    if (this.gatheredTablesOf(key).has(table)) return true;
+    if (this.choosingTablesOf(key).has(table)) return true;
     const changes = this.isDynamic(key) || this.gatheredTablesOf(key).size > 0;
     return (
       changes &&
       this.spec.tables.some((other) => {
         const making = this.rowsColumnOf(other.id);
-        return making !== null && this.gatheredTablesOf(columnKey(other.id, making.id)).has(table);
+        return making !== null && this.choosingTablesOf(columnKey(other.id, making.id)).has(table);
       })
     );
   }

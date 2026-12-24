@@ -5,7 +5,7 @@ import type { CellHandle, EditorState, Kind, SlotDef, SlotSettings, SlotState } 
 import { canAverage } from "../engine/averages.ts";
 import type { SheetGraph } from "../engine/graph.ts";
 import { kindOf } from "../engine/kinds.ts";
-import { type InputRead, inputOf } from "../engine/reads.ts";
+import { type InputRead, slotInput } from "../engine/reads.ts";
 import { cellValue } from "../engine/filters.ts";
 import { PENDING } from "../compute/sheet.ts";
 
@@ -28,7 +28,7 @@ export const averageState = (
  * something (a value, or a failed one), or not yet (still calculating). A slot reading an input
  * shows its editor, whatever is entered. */
 export const showingOf = (slot: SlotDef, found: unknown) => {
-  if (inputOf(slot.reads) !== null) return "something";
+  if (slotInput(slot) !== null) return "something";
   if (found === PENDING) return "pending";
   const current = cellValue(slot, found);
   return current === null || current === undefined ? "nothing" : "something";

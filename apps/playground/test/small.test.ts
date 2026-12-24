@@ -2,7 +2,12 @@
  * What the playground's sheets have none of, each in a small sheet of its own (see small.ts):
  * rows made slowly, filters cleared, series read again, what an app declares wrong or oddly.
  */
-import { createEngine, type Observations, type Series } from "@nico.lindenlauf/corollary";
+import {
+  createEngine,
+  type FilterState,
+  type Observations,
+  type Series,
+} from "@nico.lindenlauf/corollary";
 import { afterAll, expect, it } from "vitest";
 import { PAGE_CONFIG } from "../src/engine.tsx";
 import { SMALL, smallSheet } from "./small.ts";
@@ -112,6 +117,75 @@ it("loads a series' newest observation again once a newer one came, or in a new 
   const late = { observations: [{ date: "1", key: "late" }] };
   expect(await read({ ...late, newestVersion: "noon" }, observed("1"))).toBe("failed");
   expect(await read({ ...late, newestVersion: "eve" }, observed("1"))).toBe(2);
+});
+
+it("doesn't use filters in calculations that choose their rows by each other", async () => {
+  const { sheet, release } = await open("crossed");
+  const usable = (table: string) =>
+    Object.fromEntries(
+      sheet
+        .table(table)
+        .get()
+        .columns.map(({ id, filter }: { id: string; filter: FilterState }) => [
+          id,
+          filter.canUseInCalculations,
+        ]),
+    );
+  expect(usable("a")).toEqual({ id: true, n: true, x: false });
+  expect(usable("b")).toEqual({ id: true, n: true, x: false });
+  for (const id of ["a", "b"]) sheet.table(id).filter("x", { min: 5 });
+  await expect
+    .poll(() =>
+      ["a", "b"].map((id) =>
+        sheet
+          .table(id)
+          .get()
+          .rows.map(({ key }) => key),
+      ),
+    )
+    .toEqual([[row("r2")], [row("r2")]]);
+  release();
+});
+
+it("takes what is entered where only a nested formula reads it", async () => {
+  const { sheet, release } = await open("nested");
+  const table = sheet.table("t");
+  const value = () => valueOf(table.cell(row("p"), "n"));
+  await expect.poll(value).toBe(5);
+  table.enter("n", { [row("p")]: 9 });
+  await expect.poll(value).toBe(9);
+  release();
+});
+
+it("takes one input in both formulas of a slot, refusing another in one of them", async () => {
+  const { sheet, release } = await open("nested", 5);
+  const table = sheet.table("t");
+  const values = () => [row("p"), row("p", "c")].map((key) => valueOf(table.cell(key, "n")));
+  await expect.poll(values).toEqual([5, 5]);
+  table.enter("n", { [row("p")]: 9, [row("p", "c")]: 7 });
+  await expect.poll(values).toEqual([9, 7]);
+  release();
+  await expect(open("nested", 1)).rejects.toThrow("t.n reads another input in its nested formula");
+});
+
+it("sorts records by a field of any kind", async () => {
+  const { sheet, release } = await open("dated");
+  const table = sheet.table("t");
+  table.toggleSort("of", { add: false });
+  await expect
+    .poll(() => table.get().rows.map(({ key }) => key))
+    .toEqual([row("b"), row("c"), row("a")]);
+  release();
+});
+
+it("sorts by a column with a space in its id as its values arrive", async () => {
+  const { sheet, release } = await open("spaced");
+  const table = sheet.table("t");
+  table.toggleSort("a price", { add: false });
+  await expect
+    .poll(() => table.get().rows.map(({ key }) => key))
+    .toEqual([row("b"), row("c"), row("a")]);
+  release();
 });
 
 it("averages a part split on some observations, and a number the newest item lacks", async () => {

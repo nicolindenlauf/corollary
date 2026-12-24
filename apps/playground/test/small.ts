@@ -1,14 +1,17 @@
 /** Small sheets, each of something the playground's have none of (see small.test.ts): opened by
  * their ids, with what their formulas are to do as their params. */
 import {
+  children,
   col,
   data,
   formula,
+  input,
   maybe,
   observation,
   parent,
   rows,
   series,
+  widget,
   type ColumnDef,
   type EntryDef,
   type Kind,
@@ -202,6 +205,97 @@ const loading = (of: Series) =>
     ),
   ]);
 
+/** Two tables, each row's `x` reading what adds up the other's rows. */
+const crossed = () => {
+  const adds = (id: string) => [
+    slot(
+      "sum",
+      "float",
+      formula({ all: rows(id, { n: col<number>("n") }) }, ({ all }) => sum(all.map(({ n }) => n))),
+    ),
+  ];
+  const reading = (id: string, other: string) =>
+    table(
+      id,
+      [1, 2].map((index) => ({ id: `r${index}`, n: index })),
+      [
+        n,
+        slot(
+          "x",
+          "float",
+          formula(
+            { n: col<number>("n"), sum: widget<{ sum: number }>(other).get("sum") },
+            ({ n, sum }) => n + sum,
+          ),
+        ),
+      ],
+    );
+  return sheet([reading("a", "ofB"), reading("b", "ofA")], { ofA: adds("a"), ofB: adds("b") });
+};
+
+/** A row that something is entered into, as it has rows under it; into the one under it too, where
+ * `own` says what stands there until then. */
+const nested = (own: number | null) =>
+  sheet([
+    table(
+      "t",
+      [{ id: "p" }, { id: "c", path: ["p"], n: 1 }],
+      [
+        path,
+        slot("n", "float", {
+          ...formula({ n: own === null ? maybe(of<number>("n")) : input(own) }, ({ n }) => n ?? 0),
+          nested: formula(
+            { entered: input(5), below: children(col<number>("n")) },
+            ({ entered }) => entered,
+          ),
+        }),
+      ],
+    ),
+  ]);
+
+/** Records sorted by a day, not in its order. */
+const dated = () =>
+  sheet([
+    table(
+      "t",
+      [
+        { id: "a", of: { on: "2026-03-01" } },
+        { id: "b", of: { on: "2026-01-01" } },
+        { id: "c", of: { on: "2026-02-01" } },
+      ],
+      [
+        slot("of", "record", {
+          ...formula({ of: of<{ on: string }>("of") }, ({ of }) => of),
+          fields: [{ id: "on", kind: "date", read: (one: { on: string }) => one.on }],
+          sortField: "on",
+        }),
+      ],
+    ),
+  ]);
+
+/** A column with a space in its id, its values arriving one after the other. */
+const spaced = () =>
+  sheet([
+    table(
+      "t",
+      [
+        { id: "a", n: 3 },
+        { id: "b", n: 1 },
+        { id: "c", n: 2 },
+      ],
+      [
+        slot(
+          "a price",
+          "float",
+          formula({ n: of<number>("n") }, ({ n }) => {
+            busy(80);
+            return n;
+          }),
+        ),
+      ],
+    ),
+  ]);
+
 /** Values other on the second observation: a part split then, an item without its time. */
 const mixed = () =>
   sheet([], {
@@ -227,6 +321,10 @@ const SHEETS: Record<string, (params: never) => SheetDef> = {
   adding,
   under,
   loading,
+  crossed,
+  nested,
+  dated,
+  spaced,
   mixed,
 };
 

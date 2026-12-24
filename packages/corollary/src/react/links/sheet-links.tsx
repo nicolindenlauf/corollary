@@ -10,7 +10,6 @@ import { flexRender } from "../flex-render.ts";
 import { itemOf, keyOf, LinksContext, type LinksState, slotKeyOf } from "./context.ts";
 import { useLinkGeometry } from "./measure.ts";
 
-const NONE: string[] = [];
 const NO_TARGETS: Target[] = [];
 
 /** How a page's items show their slots: the slots they leave out (see TableState.leftOut,
@@ -45,10 +44,10 @@ const useItemsShown = (
     [items],
   );
   const leftOut = useSyncExternalStore(subscribe, () =>
-    items.flatMap(({ handle, keyOf }) => handle.get().leftOut.map(keyOf)).join(" "),
+    JSON.stringify(items.flatMap(({ handle, keyOf }) => handle.get().leftOut.map(keyOf))),
   );
   const unlinked = useSyncExternalStore(subscribe, () =>
-    items.flatMap(({ item, handle }) => (handle.get().links ? [] : [item])).join(" "),
+    JSON.stringify(items.flatMap(({ item, handle }) => (handle.get().links ? [] : [item]))),
   );
   return useMemo(
     () => ({ leftOut: setOf(leftOut), unlinked: setOf(unlinked) }),
@@ -56,7 +55,7 @@ const useItemsShown = (
   );
 };
 
-const setOf = (keys: string) => new Set(keys === "" ? NONE : keys.split(" "));
+const setOf = (keys: string) => new Set(JSON.parse(keys) as string[]);
 
 /** Whether a target is in a sheet (by its graph): one of the sheet drawn before may not be. */
 const isIn = (graph: SheetGraph, target: Target): boolean => {

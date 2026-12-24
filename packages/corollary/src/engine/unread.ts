@@ -279,8 +279,12 @@ const told = new WeakSet<SlotDef>();
 const partsOf = (slot: SlotDef): [string, unknown][] => [
   ["its formula", slot.formula],
   ["its nested formula", slot.nested?.formula],
-  ...Object.entries({ ...slot.reads, ...slot.nested?.reads }).map(
-    ([name, read]): [string, unknown] => [`its read ${name}'s take`, "take" in read && read.take],
+  // Of both formulas: either may name its reads alike.
+  ...[slot.reads, slot.nested?.reads ?? {}].flatMap((reads) =>
+    Object.entries(reads).map(([name, read]): [string, unknown] => [
+      `its read ${name}'s take`,
+      "take" in read && read.take,
+    ]),
   ),
 ];
 

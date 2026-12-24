@@ -29,7 +29,7 @@
 import type { FormulaFn, Read } from "../api.ts";
 import { averageOf, calcVariant, isAveraged } from "./averages.ts";
 import { columnKey, entryKey, ONE_ROW } from "./keys.ts";
-import { inputOf, type SeriesRead, seriesOf } from "./reads.ts";
+import { type SeriesRead, seriesOf, slotInput } from "./reads.ts";
 import { codeOf } from "./code.ts";
 import type { SheetGraph } from "./graph.ts";
 
@@ -223,7 +223,7 @@ export class ValueKeys {
     let columns = this.inputColumns.get(table);
     if (columns === undefined) {
       columns = this.of.graph.tableSpec(table).columns.flatMap((column) => {
-        const input = inputOf(column.reads);
+        const input = slotInput(column);
         return input === null ? [] : [[columnKey(table, column.id), input.initial]];
       });
       this.inputColumns.set(table, columns);

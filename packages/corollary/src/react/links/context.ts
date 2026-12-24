@@ -117,7 +117,7 @@ export const useLinkTarget = (target: Target) => {
 export const useLinkHolds = (targets: Target[]) => {
   const { told, now } = useContext(LinksContext);
   return {
-    props: { "data-link-holds": targets.map(keyOf).join(" ") },
+    props: { "data-link-holds": JSON.stringify(targets.map(keyOf)) },
     ...told.holder(targets.map((target) => told.target(target, now))),
   };
 };

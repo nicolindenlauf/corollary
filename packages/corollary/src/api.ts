@@ -438,7 +438,8 @@ type SlotOf<K extends Kind> = {
    * none of that name (none named, no "default"). */
   editor?: EditorOf<K>;
   /** For a structured value ("record", "list"): its fields, which its filter chooses from;
-   * `sortField` the one it sorts by (a list by its total, see ListCell). Unsorted without. */
+   * `sortField` the one it sorts by (a list by its total, see ListCell: a summed one, see
+   * Field's role). Unsorted without. */
   fields?: Field[];
   sortField?: string;
   /** For a "breakdown": the kind of its parts' numbers (float by default). */
@@ -460,7 +461,8 @@ type SlotOf<K extends Kind> = {
   /** A column's formula on every row with rows nested under it, with reads of its own (e.g.
    * its own values of the rows under it, `children`), its `formula` then on the others; its
    * header shows both. Either may read the column itself of the rows above or of those below,
-   * as long as neither reads it of the other side (that could go round in circles). */
+   * as long as neither reads it of the other side (that could go round in circles); and an input,
+   * both only the same: what is entered is the column's. */
   nested?: { reads: Reads; formula: FormulaFn };
   /** Sorting by the column lists every row on its own, ranked across levels (e.g. prices of
    * sets and parts alike), each labelled with the rows above it: nothing opens or closes.
@@ -1165,8 +1167,9 @@ export type FilterState = {
   value: FilterValue | null;
   inCalculations: boolean;
   /** False where calculations can't use it (see SheetGraph.refusesCalcFilter): it would be
-   * circular (a widget it feeds reads its table), or change a table's rows between
-   * observations (a rows column reads its table's rows). */
+   * circular (a widget it feeds reads its table, or another whose rows a filter could choose by
+   * its), or change a table's rows between observations (a rows column reads its table's
+   * rows). */
   canUseInCalculations: boolean;
   /** A select's choices of every row, sorted, those the other filters leave no row of
    * disabled (see anyFacetValue). */

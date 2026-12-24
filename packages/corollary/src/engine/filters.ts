@@ -209,25 +209,22 @@ export const columnMatches = (
 };
 
 /** What a column sorts by: a breakdown by its summary (its total, or largest part), a record
- * by its sort field, a list by its sort field's total; any other by its kind (see sortKey). */
+ * by its sort field, each as a value of that field's kind; a list by its sort field's total; any
+ * other by its kind (see sortKeyOf). */
 export const columnSortKey = (column: FieldColumn, detailed: unknown): SortKey => {
   const value = cellValue(column, detailed);
   if (kindOf(column.kind).filter !== "field") return sortKeyOf(column, value);
   if (value === null || value === undefined) return null;
-  if (column.kind === "breakdown") return (value as Breakdown).summary;
-  const field = column.sortField === undefined ? null : fieldOf(column, column.sortField);
+  const sortField = column.kind === "breakdown" ? TOTAL_FIELD : column.sortField;
+  const field = sortField === undefined ? null : fieldOf(column, sortField);
   if (field === null) return null;
   // A list by its sort field's total, worked out with its cell (see ListCell); an empty one as
   // missing.
   if (column.kind === "list") {
     const { items, totals } = value as ListCell;
-    if (!(field.id in totals)) throw new Error(`A list sorts by a summed field, not ${field.id}`);
     return items.length > 0 ? totals[field.id] : null;
   }
-  const numbers = itemsOf(column.kind, value)
-    .map((item) => field.read(item as never))
-    .filter((found): found is number => typeof found === "number" && Number.isFinite(found));
-  return numbers.length > 0 ? numbers.reduce((sum, found) => sum + found, 0) : null;
+  return sortKeyOf(field, field.read(value as never));
 };
 
 /** A range filter with its bound `part` ("min" or "max") unset; none where neither bound is

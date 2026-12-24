@@ -36,6 +36,7 @@ import type {
   Reads,
   Relation,
   Series,
+  SlotDef,
   WidgetPick,
 } from "../api.ts";
 
@@ -167,6 +168,17 @@ export type InputRead = Extract<Read, { from: "input" }>;
 /** The input a slot reads (one at most), of its reads; none where it reads none. */
 export const inputOf = (reads: Reads): InputRead | null =>
   Object.values(reads).find((read): read is InputRead => read.from === "input") ?? null;
+
+/** Whether two inputs are alike: in what stands until one is entered, and in what they take. */
+export const sameInput = (a: InputRead, b: InputRead): boolean =>
+  a.takes === b.takes &&
+  JSON.stringify([a.initial, a.range]) === JSON.stringify([b.initial, b.range]);
+
+/** The input a slot reads, in its formula or in the one it has for rows with rows nested under
+ * them (see ColumnDef.nested): what is entered is the slot's, whichever reads it (where both do,
+ * the same: the graph refuses another). */
+export const slotInput = (slot: Pick<SlotDef, "reads" | "nested">): InputRead | null =>
+  inputOf(slot.reads) ?? (slot.nested === undefined ? null : inputOf(slot.nested.reads));
 
 /** Columns of every row `table` lists (see Read): each row's values by the names of
  * `columns`. */

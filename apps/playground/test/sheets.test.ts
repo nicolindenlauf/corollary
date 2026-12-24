@@ -148,4 +148,20 @@ describe("the engine refuses", () => {
       ),
     ).toThrow("no renderer badge");
   });
+
+  it("a sort field a value hasn't, or a list has no total of", () => {
+    const sortedBy = (sortField: string) =>
+      withMarket([
+        {
+          id: "sent",
+          kind: "list",
+          meta: { title: "Sent" },
+          fields: [{ id: "to", kind: "text", role: "key", read: (one: { to: string }) => one.to }],
+          sortField,
+          ...formula({}, () => [{ to: "Oslo" }]),
+        },
+      ]);
+    expect(() => engine.check(sortedBy("day"))).toThrow("no field day");
+    expect(() => engine.check(sortedBy("to"))).toThrow("sorts by a summed field, not to");
+  });
 });

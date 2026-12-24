@@ -19,7 +19,7 @@ import type { Sockets } from "../data/sockets.ts";
 import type { SheetGraph } from "../engine/graph.ts";
 import { entryKey, ONE_ROW } from "../engine/keys.ts";
 import { slotOrder } from "../engine/settings.ts";
-import { inputOf } from "../engine/reads.ts";
+import { slotInput } from "../engine/reads.ts";
 import type { WidgetSpec } from "../engine/spec.ts";
 
 import { CellHandleImpl } from "./cell.ts";
@@ -114,7 +114,7 @@ export class WidgetHandleImpl
   /** An entry's editor state, of what is entered into it now (see EditorState); none where it
    * reads no input. */
   private editorOf(def: EntryDef, of: EntrySettings): EditorState | null {
-    const input = inputOf(def.reads);
+    const input = slotInput(def);
     return input === null
       ? null
       : editorState(

@@ -16,7 +16,7 @@ import type {
 import { moved, restored } from "../engine/positions.ts";
 import { positionsOf, slotOrder } from "../engine/settings.ts";
 
-import { inputOf } from "../engine/reads.ts";
+import { slotInput } from "../engine/reads.ts";
 import type { SheetSpec } from "../engine/spec.ts";
 
 export type Sockets = ReturnType<typeof socketsOf>;
@@ -99,7 +99,8 @@ export const socketsOf = (
       /** What the viewer entered into a column reading an input, by row: a row entered its
        * initial value is left out (it reads that anyway). */
       enter: (id: string, entered: Record<string, unknown>) => {
-        const input = inputOf(def.columns.find((known) => known.id === id)?.reads ?? {});
+        const known = def.columns.find((column) => column.id === id);
+        const input = known === undefined ? null : slotInput(known);
         if (input === null) throw new Error(`${table}.${id} reads no input`);
         const initial = JSON.stringify(input.initial);
         column(

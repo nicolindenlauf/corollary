@@ -21,7 +21,7 @@ import { isActive } from "./filters.ts";
 import type { SheetGraph } from "./graph.ts";
 import { columnKey, entryKey } from "./keys.ts";
 import { originalPosition } from "./positions.ts";
-import { inputOf } from "./reads.ts";
+import { slotInput } from "./reads.ts";
 import type { SheetSpec, TableSpec, WidgetSpec } from "./spec.ts";
 
 /** What calculations read of a sheet's settings (see calcSettingsOf), by slot
@@ -224,7 +224,7 @@ export const defaultsOf = (spec: SheetSpec): SheetSettings => ({
   tables: Object.fromEntries(
     spec.tables.map((table) => {
       const order = slotOrder(table);
-      const reads = new Map(table.columns.map((column) => [column.id, column.reads]));
+      const byId = new Map(table.columns.map((column) => [column.id, column]));
       return [
         table.id,
         {
@@ -240,7 +240,7 @@ export const defaultsOf = (spec: SheetSpec): SheetSettings => ({
                 width: null,
                 filter: null,
                 filterInCalculations: true,
-                ...(inputOf(reads.get(id)!) === null ? {} : { input: {} }),
+                ...(slotInput(byId.get(id)!) === null ? {} : { input: {} }),
               },
             ]),
           ),
@@ -260,7 +260,7 @@ export const defaultsOf = (spec: SheetSpec): SheetSettings => ({
               entry.id,
               {
                 ...slotDefaults(order, entry.id),
-                ...(inputOf(entry.reads) === null ? {} : { input: inputOf(entry.reads)!.initial }),
+                ...(slotInput(entry) === null ? {} : { input: slotInput(entry)!.initial }),
               },
             ]),
           ),

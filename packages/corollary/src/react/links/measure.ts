@@ -22,8 +22,9 @@ const shownAt = (target: Target, anchors: SheetLinksProps["anchors"]) => {
   const own = shownAll(`[data-link="${key}"]`)[0];
   if (own) return { element: own, anchors: anchors(target) };
   const holder =
-    shownAll(`[data-link-holds~="${key}"]`)[0] ??
-    shownAll(`[data-link="${CSS.escape(itemOf(target))}"]`)[0];
+    shownAll("[data-link-holds]").find((element) =>
+      (JSON.parse(element.dataset.linkHolds!) as string[]).includes(keyOf(target)),
+    ) ?? shownAll(`[data-link="${CSS.escape(itemOf(target))}"]`)[0];
   const item: Target =
     target.in === "table"
       ? { in: "table", item: target.item }

@@ -25,7 +25,7 @@ import type {
 import { kindOf } from "../engine/kinds.ts";
 import { isLanguageKind, viewerText } from "../engine/language.ts";
 
-import { inputOf } from "../engine/reads.ts";
+import { slotInput } from "../engine/reads.ts";
 import type { SheetSpec } from "../engine/spec.ts";
 
 /** A value as its text, where its kind has no renderer (see textOf). */
@@ -61,7 +61,7 @@ const slotTemplates = (def: SlotDef, templates: Templates, where: string): SlotT
     return template as Template<ReadyCell>;
   };
   const editor = (): Template<EditorState> | null => {
-    if (inputOf(def.reads) === null) {
+    if (slotInput(def) === null) {
       if (def.editor !== undefined) throw new Error(`${where} names an editor, reading no input`);
       return null;
     }

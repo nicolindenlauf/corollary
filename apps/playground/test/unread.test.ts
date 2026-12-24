@@ -5,11 +5,14 @@
  */
 import {
   createEngine,
+  data,
   formula,
   input,
   withCode,
+  type ColumnDef,
   type EntryDef,
   type SheetDef,
+  type TableDef,
 } from "@nico.lindenlauf/corollary";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
 import { PAGE_CONFIG } from "../src/engine.tsx";
@@ -41,12 +44,16 @@ const open = (id: string, params: unknown) => {
   });
 };
 
-/** What is told of each entry of a widget `w`, by its id, up to the one told last. */
-const told = async (entries: Record<string, Pick<EntryDef, "reads" | "formula" | "imports">>) => {
+/** What is told of each entry of a widget `w`, by its id, up to the one told last, and of those
+ * of `tables`, told before them. */
+const told = async (
+  entries: Record<string, Pick<EntryDef, "reads" | "formula" | "imports">>,
+  tables: SheetDef["tables"] = [],
+) => {
   const all = { ...entries, last: formula({}, () => outside) };
   sheets.set("w", {
     data: {},
-    tables: [],
+    tables,
     widgets: [
       {
         id: "w",
@@ -82,6 +89,35 @@ it("tells what a formula names, but what its slot says it imports", async () => 
       both: { ...named, imports: ["outside", "other"] },
     }),
   ).toEqual(["w/named: its formula names outside, other", "w/one: its formula names other"]);
+});
+
+it("tells what the reads of either formula take, also those named alike", async () => {
+  const id = (take: (row: { id: number }) => number) =>
+    formula({ a: data({ source: "unread.test.ts", path: ["id"] }, take) }, ({ a }) => a);
+  const [plain, naming] = [id((row) => row.id), id((row) => row.id + outside)];
+  const column = (of: Pick<ColumnDef, "id" | "reads" | "formula" | "nested">): ColumnDef => ({
+    kind: "int",
+    meta: { title: of.id },
+    ...of,
+  });
+  const table: TableDef<{ id: number }> = {
+    id: "t",
+    links: true,
+    meta: { title: "T" },
+    rows: { load: async () => [{ id: 1 }], each: (row: { id: number }) => [row] },
+    ids: "id",
+    labels: "id",
+    expanded: true,
+    columns: [
+      column({ id: "id", ...plain }),
+      column({ id: "own", ...naming, nested: plain }),
+      column({ id: "nested", ...plain, nested: naming }),
+    ],
+  };
+  expect(await told({}, [table])).toEqual([
+    "t.own: its read a's take names outside",
+    "t.nested: its read a's take names outside",
+  ]);
 });
 
 it("reads the code a formula shows, not what it is wrapped in", async () => {
