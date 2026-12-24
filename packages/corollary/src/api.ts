@@ -79,7 +79,8 @@ export type NativeKinds = {
 export type ValueAt<T> = { at: string; value: T };
 
 /** A "function" value as it leaves the workers: a function as its code, a record of them part
- * by part. Implemented: engine/code.ts. */
+ * by part. One holding functions in a Map or a Set fails: they have no part to show. Implemented:
+ * engine/code.ts. */
 export type FunctionShown = { code: string } | { [part: string]: unknown };
 
 /** Every kind: the engine's and the app's, added by declaration merging:

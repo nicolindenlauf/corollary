@@ -1,7 +1,7 @@
 /**
  * Where the links' ends are on the screen (see LinkEnd), measured, and the links laid out of
- * them (see linkGeometry), again as the page scrolls or the window is resized while there are
- * links to draw.
+ * them (see linkGeometry), again as the page scrolls, the window is resized or what moves their
+ * ends changes its size while there are links to draw.
  */
 import type { Link, LinkEnd, LinkGeometry, SheetLinksProps, Target } from "../../api.ts";
 import { useEffect, useLayoutEffect, useState } from "react";
@@ -67,10 +67,24 @@ const laneOf = (element: HTMLElement): LinkEnd["lane"] => {
   return { id: `${linkItem}|${linkAnchors}`, index: neighbours.indexOf(element) };
 };
 
+/** What moves the links' ends about the page as it grows or shrinks: each end's element, those it
+ * is in, and those beside any of these (in an area that scrolls, what grows above an end leaves the
+ * area as large as it was). */
+const movedBy = (links: Link[], anchors: SheetLinksProps["anchors"]) => {
+  const within = new Set<Element>();
+  for (const { from, to } of links)
+    for (const end of [from, to]) {
+      let up = shownAt(end, anchors)?.element.parentElement;
+      for (; up && !within.has(up); up = up.parentElement) within.add(up);
+    }
+  return new Set([...within].flatMap((area) => [area, ...area.children]));
+};
+
 const NONE: LinkGeometry = { lines: [], strokes: [], chips: [], dots: [] };
 
 /** The links laid out where their ends are on the screen now (see linkGeometry), measured again
- * as the page scrolls or the window is resized while there are any. */
+ * as the page scrolls, the window is resized or what moves their ends changes its size (see
+ * movedBy) while there are any. */
 export const useLinkGeometry = (
   links: Link[],
   {
@@ -85,7 +99,7 @@ export const useLinkGeometry = (
   const [tick, setTick] = useState(0);
   const active = links.length > 0;
 
-  // Follow scrolling and resizing while there are links.
+  // Follow what moves them while there are links.
   useEffect(() => {
     if (!active) return;
     // Once a frame at most, however often the page scrolls.
@@ -96,12 +110,15 @@ export const useLinkGeometry = (
     };
     window.addEventListener("scroll", redraw, true);
     window.addEventListener("resize", redraw);
+    const resized = new ResizeObserver(redraw);
+    for (const element of movedBy(links, anchors)) resized.observe(element);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", redraw, true);
       window.removeEventListener("resize", redraw);
+      resized.disconnect();
     };
-  }, [active]);
+  }, [active, links, anchors]);
 
   useLayoutEffect(() => {
     // Each element's lane once a measuring: finding its neighbours queries the page.

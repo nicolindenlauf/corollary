@@ -4,6 +4,7 @@
  */
 import {
   createEngine,
+  FROM_ZERO,
   type FilterState,
   type Observations,
   type Series,
@@ -289,6 +290,32 @@ it("averages a part split on some observations, and a number the newest item lac
     .poll(() => valueOf(w.cell("parts")))
     .toMatchObject({ parts: { p: 15 }, summary: 15 });
   await expect.poll(() => valueOf(w.cell("items"))).toMatchObject({ items: [{ id: "a", ms: 4 }] });
+  release();
+});
+
+it("keeps 0 on an axis of amounts, negative or not", () => {
+  const { from, to } = FROM_ZERO;
+  expect([from(2), to(4)]).toEqual([0, 4.2]);
+  expect([from(-4), to(-2)]).toEqual([-4.2, 0]);
+});
+
+it("shows functions as their code, what is beside them as it is", async () => {
+  const { sheet, release } = await open("showing");
+  await expect
+    .poll(() => valueOf(sheet.widget("w").cell("rule")))
+    .toEqual({
+      rule: { code: "(n) => n * 2" },
+      since: new Date(0),
+      names: new Map([["en", "twice"]]),
+      times: { twice: 2 },
+    });
+  expect(valueOf(sheet.widget("w").cell("made"))).toEqual({
+    rule: { name: "twice", of: { code: "(n) => n * 2" } },
+  });
+  // Those of a Map have no part to show: refused, saying where.
+  await expect
+    .poll(() => sheet.widget("maps").cell("rules").get())
+    .toMatchObject({ status: "failed", message: expect.stringContaining("maps/rules holds") });
   release();
 });
 

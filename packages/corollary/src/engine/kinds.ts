@@ -15,10 +15,11 @@ export const AROUND: AxisRange = {
   from: (min) => Math.max(min * 0.95, 0),
   to: (max) => max * 1.05,
 };
-/** Amounts (counts, chances): from 0 (or below it, for negative ones), 5 % past the greatest. */
+/** Amounts (counts, chances): from 0 to 5 % past the greatest, and past the least of negative
+ * ones; 0 on it whichever they are. */
 export const FROM_ZERO: AxisRange = {
   from: (min) => Math.min(min * 1.05, 0),
-  to: (max) => max * 1.05,
+  to: (max) => Math.max(max * 1.05, 0),
 };
 
 /** Whether a value is a string (see KindFacts.takes). */

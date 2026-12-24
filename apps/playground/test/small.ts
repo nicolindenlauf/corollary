@@ -12,7 +12,9 @@ import {
   rows,
   series,
   sheetData,
+  strict,
   widget,
+  withCode,
   type ColumnDef,
   type EntryDef,
   type Kind,
@@ -416,6 +418,42 @@ const mixed = () =>
     ],
   });
 
+/** An object of a class, holding a function. */
+class Rule {
+  name = "twice";
+  of = withCode((n: number) => n * 2, "(n) => n * 2");
+}
+
+/** A function, and beside it a date, a Map and a strict record; one a class's object holds; and ones
+ * in a Map. */
+const showing = () =>
+  sheet([], {
+    w: [
+      slot(
+        "made",
+        "function",
+        formula({}, () => ({ rule: new Rule() })),
+      ),
+      slot(
+        "rule",
+        "function",
+        formula({}, () => ({
+          rule: withCode((n: number) => n * 2, "(n) => n * 2"),
+          since: new Date(0),
+          names: new Map([["en", "twice"]]),
+          times: strict({ twice: 2 }, (name) => `No ${name}`),
+        })),
+      ),
+    ],
+    maps: [
+      slot(
+        "rules",
+        "function",
+        formula({}, () => ({ all: new Map([["twice", (n: number) => n * 2]]) })),
+      ),
+    ],
+  });
+
 /** A formula throwing what is no value's failure, read by another. */
 const throwing = () =>
   sheet([], {
@@ -449,6 +487,7 @@ const SHEETS: Record<string, (params: never) => SheetDef> = {
   dated,
   spaced,
   mixed,
+  showing,
   throwing,
 };
 

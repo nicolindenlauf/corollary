@@ -10,7 +10,10 @@ export const useInView = <E extends Element>(widget: WidgetHandle): RefObject<E 
   useEffect(() => {
     const target = element.current;
     if (target === null) return;
-    const observer = new IntersectionObserver(([entry]) => widget.showing(entry.isIntersecting));
+    // Several at once where the page was busy: the last is how it is now.
+    const observer = new IntersectionObserver((entries) =>
+      widget.showing(entries.at(-1)!.isIntersecting),
+    );
     observer.observe(target);
     return () => {
       observer.disconnect();

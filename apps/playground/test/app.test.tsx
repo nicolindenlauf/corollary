@@ -6,7 +6,7 @@
 import type { Loader, SheetHandle } from "@nico.lindenlauf/corollary";
 import { LINKS_DEFAULTS, SheetLinks, useLinkTarget } from "@nico.lindenlauf/corollary/react";
 import { tare } from "@nico.lindenlauf/tare";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import { App } from "../src/App.tsx";
@@ -55,6 +55,42 @@ it("draws arrows from what a value reads and to what reads it, while hovered or 
   await screen.getByText("Corollary playground").hover();
   await expect.poll(strokes).toBeGreaterThan(0);
 });
+
+it.each(["the page", "an area that scrolls"])(
+  "keeps its arrows on what they are of as something above grows in %s",
+  async (where) => {
+    const screen = await render(<App />);
+    const main = document.querySelector("main")!;
+    // As large as it was, whatever grows in it.
+    if (where !== "the page") Object.assign(main.style, { height: "800px", overflow: "auto" });
+    // The browser doesn't scroll with what grows, which would have them measured again.
+    const page = document.documentElement;
+    page.style.overflowAnchor = main.style.overflowAnchor = "none";
+    onTestFinished(() => void page.style.removeProperty("overflow-anchor"));
+    const above = document.createElement("div");
+    main.prepend(above);
+    await screen
+      .getByRole("columnheader", { name: /^With VAT/ })
+      .getByTitle("Keep its arrows shown")
+      .click();
+    await screen.getByText("Corollary playground").hover();
+    await expect.poll(strokes).toBeGreaterThan(0);
+    const title = document.querySelector('[data-link="products.gross"]')!;
+    /** How far down from its title its arrows' nearest end is. */
+    const off = () => {
+      const { top } = title.getBoundingClientRect();
+      const ends = [...document.querySelectorAll("svg circle")];
+      return Math.min(...ends.map((end) => Math.abs(Number(end.getAttribute("cy")) - top)));
+    };
+    title.closest("table")!.scrollIntoView({ block: "center" });
+    await expect.poll(off).toBeLessThan(1);
+    const was = title.getBoundingClientRect().top;
+    above.style.height = "60px";
+    expect(title.getBoundingClientRect().top).toBeCloseTo(was + 60);
+    await expect.poll(off).toBeLessThan(1);
+    above.remove();
+  },
+);
 
 it("draws arrows to the one of a family of widgets chosen now", async () => {
   /** Whether a slot's element is related to the arrows shown (see toldClass). */

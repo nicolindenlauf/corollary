@@ -11,10 +11,9 @@
  * pageLoads): its own once started, a sheet's the first time a session of it comes.
  */
 import type { SeriesLoader, WorkerConfig } from "../../api.ts";
-import { Failed } from "../../engine/failed.ts";
 import { SheetGraph } from "../../engine/graph.ts";
 import { ObservationOrder } from "../../engine/observations.ts";
-import { shownOf } from "../../engine/code.ts";
+import { holdsFunctions, shownOf } from "../../engine/code.ts";
 import { columnKey, entryKey, ONE_ROW } from "../../engine/keys.ts";
 import { topKeyOf, treesOf } from "../../engine/tree.ts";
 import { seriesOf } from "../../engine/reads.ts";
@@ -135,22 +134,19 @@ const open = async (data: SessionData): Promise<Session> => {
   return { graph, evaluator };
 };
 
-/** Whether a value holds functions anywhere (of the "function" kind only, see shownOf). */
-const holdsFunctions = (value: unknown): boolean =>
-  typeof value === "function" ||
-  (value !== null &&
-    typeof value === "object" &&
-    !(value instanceof Failed) &&
-    Object.values(value).some(holdsFunctions));
-
 /** A slot's value as it crosses to the page (see Wired): a "function" entry's as its code (see
  * shownOf: functions don't cross; calculations read it where it is calculated, see
- * SheetGraph.isLocal). Any other holding functions is the sheet's mistake. */
+ * SheetGraph.isLocal). Holding functions still is the sheet's mistake. */
 const crossing = (graph: SheetGraph, place: ValuePlace, value: unknown): Wired => {
-  const { kind } = graph.defOf(place);
-  if (kind !== "function" && holdsFunctions(value))
-    throw new Error(`${slotKey(place)} holds functions: declare it of the "function" kind`);
-  return wired(kind === "function" && !(value instanceof Failed) ? shownOf(value) : value);
+  const showing = graph.defOf(place).kind === "function";
+  const shown = showing ? shownOf(value) : value;
+  if (holdsFunctions(shown))
+    throw new Error(
+      showing
+        ? `${slotKey(place)} holds functions in a Map or a Set: hold them in a record or a list`
+        : `${slotKey(place)} holds functions: declare it of the "function" kind`,
+    );
+  return wired(shown);
 };
 
 /** How often values calculated within a part of an item are sent: what a part past its time
