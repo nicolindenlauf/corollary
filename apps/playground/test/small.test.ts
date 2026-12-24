@@ -15,7 +15,7 @@ import { afterAll, expect, it, onTestFinished, vi } from "vitest";
 import { cdp } from "vitest/browser";
 import { createPageClient } from "../../../packages/corollary/src/data/page-client.ts";
 import { PAGE_CONFIG } from "../src/engine.tsx";
-import { goingLoads, SMALL, smallSheet } from "./small.ts";
+import { failLast, goingLoads, SMALL, smallSheet } from "./small.ts";
 import workerUrl from "./small.worker.ts?worker&url";
 import { openDef, type Opened, row, valueOf } from "./support.ts";
 
@@ -179,7 +179,7 @@ it("leaves out a column showing nothing in any row, not one whose rows aren't th
   release();
 });
 
-it("says which of its own data is there, and why what isn't", async () => {
+it("says which of its own data is there, and why what isn't, failing what reads that", async () => {
   const { sheet, release } = await open("holding");
   const there = { complete: true, error: null };
   const coming = { complete: false, error: null };
@@ -191,14 +191,32 @@ it("says which of its own data is there, and why what isn't", async () => {
   });
   const told = vi.fn();
   sheet.on("data", told);
+  const w = sheet.widget("w");
+  // None as long as it loads.
+  await expect
+    .poll(() => ["given", "loaded", "gone", "thrown"].map((entry) => valueOf(w.cell(entry))))
+    .toEqual([1, 2, "failed", "none"]);
+  failLast();
   const gone = { complete: false, error: "No such data" };
   const thrown = { complete: false, error: "404" };
   await expect.poll(() => sheet.get().data).toEqual({ given: there, loaded: there, gone, thrown });
   expect(told.mock.calls.length).toBeLessThanOrEqual(3);
-  const cell = (entry: string) => valueOf(sheet.widget("w").cell(entry));
+  const failed = { status: "failed", reason: "unavailable", inherited: false };
+  const ofGone = { ...failed, message: "No such data", origin: "w/gone" };
+  const ofRow = sheet.table("t").cell(row("a"), "times");
   await expect
-    .poll(() => ["given", "loaded", "gone", "thrown"].map(cell))
-    .toEqual([1, 2, "none", "none"]);
+    .poll(() =>
+      [w.cell("thrown"), w.cell("gone"), w.cell("maybe"), w.cell("twice"), ofRow].map((cell) =>
+        cell.get(),
+      ),
+    )
+    .toMatchObject([
+      { ...failed, message: "404", origin: "w/thrown" },
+      ofGone,
+      { ...ofGone, origin: "w/maybe" },
+      { ...ofGone, inherited: true },
+      { ...ofGone, origin: `t.times/${row("a")}` },
+    ]);
   release();
 });
 
@@ -228,20 +246,22 @@ it("says why rows that can't be placed aren't there", async () => {
   release();
 });
 
-it("fails what reads the rows of a table that couldn't be loaded, until they are", async () => {
-  const cells = ({ sheet }: Opened) => ["sum", "twice"].map((id) => sheet.widget("all").cell(id));
+it("fails what reads rows or data that couldn't be loaded, until they are", async () => {
+  const cells = ({ sheet }: Opened) =>
+    ["sum", "twice", "rate"].map((id) => sheet.widget("all").cell(id));
   const first = await open("trying");
-  const failed = { status: "failed", reason: "unavailable", message: "No such rows" };
+  const failed = { status: "failed", reason: "unavailable" };
   await expect
     .poll(() => cells(first).map((cell) => cell.get()))
     .toMatchObject([
-      { ...failed, origin: "all/sum", inherited: false },
-      { ...failed, origin: "all/sum", inherited: true },
+      { ...failed, message: "No such rows", origin: "all/sum", inherited: false },
+      { ...failed, message: "No such rows", origin: "all/sum", inherited: true },
+      { ...failed, message: "No such data", origin: "all/rate", inherited: false },
     ]);
   first.release();
-  // Loaded again as it is opened again: none, which is no failure.
+  // Loaded again as it is opened again: no rows, which is no failure, and the data.
   const next = await open("trying");
-  await expect.poll(() => cells(next).map(valueOf)).toEqual([0, 0]);
+  await expect.poll(() => cells(next).map(valueOf)).toEqual([0, 0, 2]);
   next.release();
 });
 

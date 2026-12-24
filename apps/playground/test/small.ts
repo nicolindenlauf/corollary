@@ -172,34 +172,42 @@ const adding = () =>
     },
   );
 
-/** How often the rows of `trying` were asked for. */
-let tries = 0;
+/** What of `trying` was asked for before. */
+const tried = new Set<string>();
 
-/** A table whose rows can't be loaded the first time, and are none the next; what adds them up, and
- * what reads that. */
-const trying = () => {
-  const none = table("t", [], [n]);
-  const load = async () => {
-    tries += 1;
-    if (tries === 1) throw new Error("No such rows");
-    return [];
+/** A table and data that can't be loaded the first time; the next, no rows, and the data. What adds
+ * the rows up, what reads that, and what reads the data. */
+const trying = (): SheetDef => {
+  const next = async <T>(name: string, loaded: T) => {
+    if (tried.has(name)) return loaded;
+    tried.add(name);
+    throw new Error(`No such ${name}`);
   };
-  return sheet([{ ...none, rows: { ...none.rows, load } }], {
-    all: [
-      slot(
-        "sum",
-        "float",
-        formula({ all: rows("t", { n: col<number>("n") }) }, ({ all }) =>
-          sum(all.map(({ n }) => n)),
+  const none = table("t", [], [n]);
+  return {
+    ...sheet([{ ...none, rows: { ...none.rows, load: () => next("rows", []) } }], {
+      all: [
+        slot(
+          "sum",
+          "float",
+          formula({ all: rows("t", { n: col<number>("n") }) }, ({ all }) =>
+            sum(all.map(({ n }) => n)),
+          ),
         ),
-      ),
-      slot(
-        "twice",
-        "float",
-        formula({ sum: widget<{ sum: number }>("all").get("sum") }, ({ sum }) => sum * 2),
-      ),
-    ],
-  });
+        slot(
+          "twice",
+          "float",
+          formula({ sum: widget<{ sum: number }>("all").get("sum") }, ({ sum }) => sum * 2),
+        ),
+        slot(
+          "rate",
+          "float",
+          formula({ rate: sheetData("rate", source, (rate: number) => rate) }, ({ rate }) => rate),
+        ),
+      ],
+    }),
+    data: { rate: { load: () => next("data", 2) } },
+  };
 };
 
 /** A row and one under it, its value by the observation (10 on the first, 20 on the second …) and
@@ -321,19 +329,43 @@ const late = () =>
     ),
   ]);
 
-/** Data given, loaded after a while and failing to load (saying why, or throwing no error), a value
- * reading each. */
+/** Fails the last of `holding`'s data, which loads until then. */
+export let failLast = () => {};
+const last = new Promise<void>((resolve) => {
+  failLast = resolve;
+});
+
+/** Data given, loaded after a while, and failing to load (saying why, or, once told to, throwing no
+ * error); a value reading each; and of the one saying why, a value of a row, one that would do
+ * with none (`maybe`), and one reading what reads it. */
 const holding = (): SheetDef => {
-  const held = <T>(name: string) => sheetData(name, source, (data: { n: T }) => data.n);
+  const held = (name: string) => sheetData(name, source, (data: { n: number }) => data.n);
+  const times = slot(
+    "times",
+    "float",
+    formula({ n: of<number>("n"), gone: held("gone") }, ({ n, gone }) => n * gone),
+  );
   return {
-    ...sheet([], {
-      w: ["given", "loaded", "gone", "thrown"].map((name) =>
-        slot(
-          name,
-          "float",
-          formula({ n: held<number>(name) }, ({ n }) => n),
+    ...sheet([table("t", [{ id: "a", n: 1 }], [times])], {
+      w: [
+        ...["given", "loaded", "gone", "thrown"].map((name) =>
+          slot(
+            name,
+            "float",
+            formula({ n: held(name) }, ({ n }) => n),
+          ),
         ),
-      ),
+        slot(
+          "maybe",
+          "float",
+          formula({ n: maybe(held("gone")) }, ({ n }) => n ?? 0),
+        ),
+        slot(
+          "twice",
+          "float",
+          formula({ n: widget<{ gone: number }>("w").get("gone") }, ({ n }) => n * 2),
+        ),
+      ],
     }),
     data: {
       given: { value: { n: 1 } },
@@ -350,6 +382,7 @@ const holding = (): SheetDef => {
       },
       thrown: {
         load: async () => {
+          await last;
           throw 404;
         },
       },

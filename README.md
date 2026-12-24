@@ -429,9 +429,10 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
   calculates anything again.
 - **Loading:** a sheet's state (`useHandle(sheet)`) says of each table's rows (`tables`) and of its
   own data (`data`) whether they are there, or why they couldn't be loaded, and what it is doing
-  (`activity`: loading, calculating). A value reading data that isn't there reads none; one
-  reading the rows of a table waits for them, and fails where they couldn't be loaded
-  (`unavailable`, its `message` saying why).
+  (`activity`: loading, calculating). A value reading the rows of a table waits for them; one
+  reading the sheet's own data reads none while it loads. Where what it reads couldn't be loaded,
+  it fails (`unavailable`, its `message` saying why). If your sheet can do without some data, catch
+  the error in its `load`, and give what stands in for it.
 - **Calculated again:** a value whose setting, rows or observation changed is `pending` until it
   is calculated. Its state then has the one before (`before`: a value, none or a failure), which
   your page may draw until the next is there, so what it shows changes once. A table sorts and

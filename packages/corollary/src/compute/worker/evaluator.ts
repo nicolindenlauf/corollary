@@ -156,7 +156,8 @@ class FormulaBroke extends Error {
 }
 
 /** The failure a calculation's error stands for, if any: thrown as it is where what the value
- * reads of its own fails it (its series' observation, or a table's rows, unavailable). */
+ * reads of its own fails it (its series' observation, a table's rows or the sheet's own data,
+ * unavailable). */
 const failureOf = (error: unknown, key: string): Failed | null => {
   if (error instanceof Failed) return error;
   if (error instanceof CalculationError) return new Failed("error", key, false, error.message);
@@ -210,6 +211,13 @@ const cacheKeyOf = (place: ValuePlace, rowKey: string, at: string, how: How) =>
  * cellOrigin), an entry's key. */
 const originOf = (place: ValuePlace, rowKey: string) =>
   "table" in place ? cellOrigin(place.table, place.column, rowKey) : slotKey(place);
+
+/** Fails the value of `origin` where what it reads couldn't be loaded: the rows of a table, or a
+ * piece of the sheet's own data, by its name among those that couldn't (see Unavailable). */
+const failIfUnavailable = (unavailable: Record<string, string>, name: string, origin: string) => {
+  if (Object.hasOwn(unavailable, name))
+    throw new Failed("unavailable", origin, false, unavailable[name]);
+};
 
 export class Evaluator {
   readonly graph: SheetGraph;
@@ -675,9 +683,11 @@ export class Evaluator {
         return Object.hasOwn(byRow, rowKey) ? byRow[rowKey] : read.initial;
       }
       case "sheetData": {
+        const { data, unavailable } = this.input;
+        failIfUnavailable(unavailable.data, read.data, originOf(place, rowKey));
         // None while it loads.
-        const data = this.input.data[read.data];
-        return data === undefined ? null : (read.take(data as never) ?? null);
+        const loaded = data[read.data];
+        return loaded === undefined ? null : (read.take(loaded as never) ?? null);
       }
       case "widget": {
         if (!read.overTime) return this.picked(read.widget, read, at);
@@ -942,16 +952,14 @@ export class Evaluator {
   /** Columns of every row of a table a `rows` read (`read`, by name) of the entry `key` reads,
    * by their names there: of the rows the page gathered at `at` (their values given, by
    * column, see Task.rows), those a filter used in calculations leaves out left out. Where the
-   * table's rows couldn't be loaded, it fails (see SessionData.unavailable). */
+   * table's rows couldn't be loaded, it fails (see Unavailable). */
   private tableRows(
     key: string,
     read: string,
     { table, columns }: Extract<Read, { from: "rows" }>,
     at: string,
   ): Record<string, unknown>[] {
-    const { unavailable } = this.input;
-    if (Object.hasOwn(unavailable, table))
-      throw new Failed("unavailable", key, false, unavailable[table]);
+    failIfUnavailable(this.input.unavailable.tables, table, key);
     const wanted = { reader: key, read, at };
     const given = this.attempt().rows[rowsAt(wanted)];
     if (given === undefined) {

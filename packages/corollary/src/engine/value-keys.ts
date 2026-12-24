@@ -31,6 +31,7 @@ import { averageOf, calcVariant, isAveraged } from "./averages.ts";
 import { columnKey, entryKey, ONE_ROW } from "./keys.ts";
 import { type SeriesRead, seriesOf, slotInput } from "./reads.ts";
 import { codeOf } from "./code.ts";
+import type { Unavailable } from "./failed.ts";
 import type { SheetGraph } from "./graph.ts";
 
 import type { ObservationOrder } from "./observations.ts";
@@ -93,10 +94,10 @@ export type KeyInputs = {
   inputs: Record<string, unknown>;
   /** The sheet's own data loaded so far, by name (see SheetDef.data). */
   data: Record<string, unknown>;
-  /** Each table's rows as loaded, in their tree (see RowTree); and those that couldn't be: why
-   * (see SessionData.unavailable). */
+  /** Each table's rows as loaded, in their tree (see RowTree). */
   rows: ReadonlyMap<string, RowTree>;
-  unavailable: Record<string, string>;
+  /** The rows and data that couldn't be loaded, and why. */
+  unavailable: Unavailable;
   /** The sheet's observations (see Observations). */
   order: ObservationOrder;
 };
@@ -248,8 +249,8 @@ export class ValueKeys {
     let found = this.tableHashes.get(cacheKey);
     if (found === undefined) {
       const { rows, unavailable } = this.of;
-      found = Object.hasOwn(unavailable, table)
-        ? `!${hash(unavailable[table])}`
+      found = Object.hasOwn(unavailable.tables, table)
+        ? `!${hash(unavailable.tables[table])}`
         : hash(
             [...(rows.get(table)?.keys() ?? [])]
               .map((rowKey) => this.rowHash(table, rowKey, at))
@@ -450,13 +451,15 @@ export class ValueKeys {
   /** What a slot read that the viewer entered (into an input: a column's counts as its row's
    * data, see enteredHash) or the page loaded (of the sheet's data, what its read takes: a
    * slot reading only fixed data keeps its key from one visit of the page to the next, one
-   * reading the moment it was opened doesn't). */
+   * reading the moment it was opened doesn't; or why it couldn't be loaded). */
   private taken(slot: string, column: boolean): unknown[] {
-    const { inputs, data, graph } = this.of;
+    const { inputs, data, unavailable, graph } = this.of;
     return graph.slotReads(slot).flatMap(({ spec }) => {
       if (spec.from === "input")
         return column ? [] : [[slot, slot in inputs ? inputs[slot] : spec.initial]];
       if (spec.from !== "sheetData") return [];
+      if (Object.hasOwn(unavailable.data, spec.data))
+        return [[slot, spec.data, null, unavailable.data[spec.data]]];
       const loaded = data[spec.data];
       return [[slot, spec.data, loaded === undefined ? null : spec.take(loaded as never)]];
     });

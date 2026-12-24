@@ -1811,8 +1811,8 @@ export class Sheet {
   // --------------------------------------------------------------------------------------
 
   /** Whether a slot's values (by key) wait for the rows of a table that hasn't loaded (see
-   * SheetGraph.gatheredTablesOf), nor failed to (then they fail, see SessionData.unavailable):
-   * worked out once each. */
+   * SheetGraph.gatheredTablesOf), nor failed to (then they fail, see Unavailable): worked out
+   * once each. */
   private readonly waiting = new Map<string, boolean>();
 
   private waits(key: string) {
@@ -1820,7 +1820,7 @@ export class Sheet {
     if (waits === undefined) {
       const { complete, session } = this.input;
       waits = [...this.graph.gatheredTablesOf(key)].some(
-        (table) => !complete.has(table) && !Object.hasOwn(session.unavailable, table),
+        (table) => !complete.has(table) && !Object.hasOwn(session.unavailable.tables, table),
       );
       this.waiting.set(key, waits);
     }

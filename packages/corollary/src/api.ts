@@ -367,7 +367,8 @@ export type Read = { maybe?: true } & (
     }
   | {
       /** The sheet's own data by its name (see SheetDef.data): what `take` takes of it, none
-       * while it loads. */
+       * while it loads; where it couldn't be loaded, the value reading it fails (see
+       * FailureReason). */
       from: "sheetData";
       data: string;
       source: DataSource;
@@ -997,7 +998,7 @@ export type SheetState = {
    * where they couldn't be loaded (see FailureReason). */
   tables: Record<string, LoadState>;
   /** Its own data (see SheetDef.data), by name; what is given is there from the start. A value
-   * reading some that isn't there reads none. */
+   * reading some reads none while it loads, and fails where it couldn't be loaded. */
   data: Record<string, LoadState>;
   averaged: ReadonlySet<string>;
   /** The sheet's observations (see Observations) its rows' data holds: those any loaded row's
@@ -1348,11 +1349,11 @@ export type CellState<K extends Kind = Kind> = { def: SlotDef } & (
 /** A value as drawn once it is calculated: its value, none, or why it has none (see CellState). */
 export type SettledCellState<K extends Kind = Kind> = Exclude<CellState<K>, { status: "pending" }>;
 
-/** Why a value has none: it took too long (its worker stopped at the time limit), the series'
- * observation it is or the rows of a table it reads couldn't be loaded (the rows' load says why,
- * see LoadState), code it runs failed (see CalculationError), or the engine failed on it (a
- * worker, its scripts, the engine's own code: calculated again on retrying). Implemented:
- * engine/failed.ts. */
+/** Why a value has none: it took too long (its worker stopped at the time limit); the series'
+ * observation it is couldn't be loaded, or the rows of a table or the sheet's own data it reads
+ * (its `message` saying why, as SheetState does); code it runs failed (see CalculationError); or
+ * the engine failed on it (a worker, its scripts, the engine's own code: calculated again on
+ * retrying). Implemented: engine/failed.ts. */
 export type FailureReason = "timeout" | "unavailable" | "error" | "engine";
 
 /** Where a value is: a column's of a row, or a widget's. */

@@ -14,6 +14,7 @@
 import type {
   HistoryHandle,
   HistoryTarget,
+  LoadState,
   Observations,
   ObservationsSource,
   OpenOptions,
@@ -37,6 +38,7 @@ import { type Calculations, type Listed, Sheet } from "../compute/sheet.ts";
 
 import { type Loads, loadStateOf } from "../data/loads.ts";
 import { type Sockets, socketsOf } from "../data/sockets.ts";
+import type { Unavailable } from "../engine/failed.ts";
 import { SheetGraph } from "../engine/graph.ts";
 
 import { calcPinsOf, calcSettingsOf, inputsOf } from "../engine/settings.ts";
@@ -81,8 +83,8 @@ type Makings = {
   inputs: Record<string, unknown>;
   data: Record<string, unknown>;
   loaded: Loaded;
-  /** Why the rows that couldn't be loaded aren't there, by table (see SessionData.unavailable). */
-  unavailable: Record<string, string>;
+  /** The rows and data that couldn't be loaded, and why. */
+  unavailable: Unavailable;
   /** How often the viewer asked to calculate again what the engine failed on: each time a new
    * sheet, in a new session. */
   renewals: number;
@@ -104,6 +106,14 @@ const sameMakings = (a: Makings, b: Makings) =>
 
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
   a.size === b.size && [...a].every((key) => b.has(key));
+
+/** Why those of `loads` that couldn't be loaded aren't there (see Unavailable). */
+const reasonsOf = (loads: Record<string, LoadState>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(loads).flatMap(([id, { complete, error }]) =>
+      complete || error === null ? [] : [[id, error]],
+    ),
+  );
 
 /** Checks a sheet as opening it does, without opening it (e.g. in a test): its reads (each
  * naming something there, none circular, none reading what it can't, see SheetGraph), and the
@@ -415,21 +425,28 @@ export class SheetHandleImpl implements SheetHandle {
   }
 
   private stateNow(): SheetState {
-    const { rows, data } = this.loads;
     return {
       def: this.declared,
       activity: {
         calculating: this.engine.pool.busy() || this.stale,
         downloading: this.queries().some((query) => query.getCurrentResult().isFetching),
       },
+      ...this.loadStates(),
+      averaged: this.sheet.averagedSlots(),
+      dataAt: this.sheet.dataAt(),
+    };
+  }
+
+  /** Each table's rows, and its own data, as loaded (see SheetState). */
+  private loadStates(): Pick<SheetState, "tables" | "data"> {
+    const { rows, data } = this.loads;
+    return {
       tables: Object.fromEntries(
         this.def.tables.map((table, i) => [table.id, loadStateOf(rows[i])]),
       ),
       data: Object.fromEntries(
         Object.keys(this.def.data).map((name) => [name, loadStateOf(data.get(name))]),
       ),
-      averaged: this.sheet.averagedSlots(),
-      dataAt: this.sheet.dataAt(),
     };
   }
 
@@ -480,14 +497,10 @@ export class SheetHandleImpl implements SheetHandle {
     return data;
   }
 
-  /** Why each table's rows that couldn't be loaded aren't there. */
-  private unavailable(): Record<string, string> {
-    return Object.fromEntries(
-      this.def.tables.flatMap(({ id }, i) => {
-        const { complete, error } = loadStateOf(this.loads.rows[i]);
-        return complete || error === null ? [] : [[id, error]];
-      }),
-    );
+  /** The rows and data that couldn't be loaded, and why. */
+  private unavailable(): Unavailable {
+    const { tables, data } = this.loadStates();
+    return { tables: reasonsOf(tables), data: reasonsOf(data) };
   }
 
   /** The rows loaded so far (see Loaded): made anew as any table's load. */

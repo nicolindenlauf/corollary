@@ -4,7 +4,7 @@
  * "function" value as its code (see code.ts's shownOf).
  */
 import type { Observations } from "../api.ts";
-import { Failed, type FailedData } from "../engine/failed.ts";
+import { Failed, type FailedData, type Unavailable } from "../engine/failed.ts";
 import type { How } from "../engine/averages.ts";
 import { slotKey, type ValuePlace } from "../engine/graph.ts";
 import type { CalcSettings } from "../engine/settings.ts";
@@ -36,9 +36,8 @@ export type SessionData = {
   inputs: Record<string, unknown>;
   /** The sheet's own data loaded so far, by name (see SheetDef.data). */
   data: Record<string, unknown>;
-  /** Tables whose rows couldn't be loaded, by id: why (see LoadState). What reads their rows
-   * fails with it (see Evaluator.tableRows). */
-  unavailable: Record<string, string>;
+  /** The rows and data that couldn't be loaded, and why. */
+  unavailable: Unavailable;
   /** The observations its values are calculated at, as the app works them out. */
   observations: Observations;
   /** The loaded rows its tables' rows come from (see Wires). */
