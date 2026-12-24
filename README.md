@@ -548,4 +548,5 @@ keep. A series' entries are taken to stay as they are once there, but its newest
    Systems._ Communications of the ACM 35(6), 85–98, 1992.
    [doi:10.1145/129888.129894](https://doi.org/10.1145/129888.129894).
 
-[api.ts](packages/corollary/src/api.ts) describes every type.
+[api.ts](packages/corollary/src/api.ts) describes every type, [CHANGELOG.md](CHANGELOG.md) what each
+version changes and breaks.

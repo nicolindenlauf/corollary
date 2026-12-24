@@ -92,7 +92,7 @@ export const useLinkTarget = (target: Target) => {
     props: {
       "data-link": key,
       "data-link-item": itemOf(target),
-      // Its anchors, as its neighbours met the same way are found (see paths.ts's neighboursOf).
+      // Its anchors, as its neighbours met the same way are found (see measure.ts's laneOf).
       "data-link-anchors": JSON.stringify(links.anchors(target)),
       onMouseEnter: () => links.enter(target, "hover"),
       onMouseLeave: () => links.leave(target, "hover"),

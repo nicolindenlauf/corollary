@@ -2,7 +2,7 @@
  * The engine's public types: what an app declares, configures and gets back, each declared here
  * once. The entry points re-export them beside the functions (each documented where it is
  * defined), and the engine's code imports them from here: "Implemented: …" names where what a
- * type describes is done. README.md shows a minimal app, ROADMAP.md what is still to come.
+ * type describes is done. README.md shows a minimal app.
  *
  * Headless, as TanStack Table is: the engine holds the state and the logic, the app draws every
  * element. The app declares sheets (tables and widgets: their slots, what each reads, its
@@ -21,9 +21,9 @@
  * its filter control and its history, as TanStack's column templates are: the engine resolves
  * each value's when its sheet opens (checking the names it gives) and hands it back with its
  * input; the React entry's flexRender draws it. The engine draws nothing itself: a value without
- * a renderer shows as its text, and the dependency arrows are its only drawing (for now: see
- * ROADMAP.md). It keeps no settings and does no language (see LanguageMap). TanStack Table and
- * TanStack Virtual are inside it: the app reaches what they do through handles and hooks.
+ * a renderer shows as its text, and the dependency arrows are its only drawing. It keeps no
+ * settings and does no language (see LanguageMap). TanStack Table and TanStack Virtual are inside
+ * it: the app reaches what they do through handles and hooks.
  *
  * Three entry points, given the same declarations: formulas and loaders are functions, which
  * can't be sent to a worker, so each side imports them (see SheetLoader). The app imports the
@@ -1195,7 +1195,7 @@ export type FilterState = {
    * rows). */
   canUseInCalculations: boolean;
   /** A select's choices of every row, sorted, those the other filters leave no row of
-   * disabled (see anyFacetValue). */
+   * disabled (see anyFacetValues). */
   options: () => FilterOption[];
   /** Its numbers' range, of the rows the other filters leave. */
   range: () => [number, number] | undefined;
