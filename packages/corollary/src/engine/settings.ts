@@ -20,6 +20,7 @@ import type {
 import { isActive } from "./filters.ts";
 import type { SheetGraph } from "./graph.ts";
 import { columnKey, entryKey } from "./keys.ts";
+import { tellAll } from "./listeners.ts";
 import { originalPosition } from "./positions.ts";
 import { slotInput } from "./reads.ts";
 import type { SheetSpec, TableSpec, WidgetSpec } from "./spec.ts";
@@ -158,7 +159,7 @@ export const settingsByPath = (
     return current !== was;
   };
   const tell = () => {
-    for (const listener of [...listeners]) listener();
+    tellAll([...listeners]);
   };
   const follow = () => {
     stop = kept.subscribe((changed) => {

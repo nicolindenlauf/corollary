@@ -12,7 +12,9 @@ import type {
   SheetSettings,
 } from "../api.ts";
 import { Pool } from "../compute/pool.ts";
+import { sheetKey } from "../compute/protocol.ts";
 import { Calculations } from "../compute/sheet.ts";
+import { loadsOf } from "../data/loads.ts";
 import { register } from "../config.ts";
 import { createPageClient } from "../data/page-client.ts";
 import { defaultsOf } from "../engine/settings.ts";
@@ -37,11 +39,14 @@ class EngineImpl implements Engine {
     options: OpenOptions,
   ): Promise<SheetHandle> => {
     this.refuseClosed();
-    const sheet = await this.parts.config.sheets(id, params);
+    const { config, client } = this.parts;
+    const request = { id, params };
+    const sheet = await config.sheets(id, params);
     this.refuseClosed();
-    const handle = new SheetHandleImpl(this.parts, { id, params }, sheet, options);
+    const loads = loadsOf(client, sheetKey(request), specOf(sheet), config.rowsFreshMs);
+    const handle = new SheetHandleImpl(this.parts, request, sheet, loads, options);
     // In development, what its formulas name besides their reads (see PageConfig.dev).
-    if (this.parts.config.dev)
+    if (config.dev)
       warnUnread(sheet).catch((error: unknown) =>
         console.error("The sheet's formulas couldn't be checked", error),
       );

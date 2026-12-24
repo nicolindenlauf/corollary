@@ -36,6 +36,9 @@ export type SessionData = {
   inputs: Record<string, unknown>;
   /** The sheet's own data loaded so far, by name (see SheetDef.data). */
   data: Record<string, unknown>;
+  /** Tables whose rows couldn't be loaded, by id: why (see LoadState). What reads their rows
+   * fails with it (see Evaluator.tableRows). */
+  unavailable: Record<string, string>;
   /** The observations its values are calculated at, as the app works them out. */
   observations: Observations;
   /** The loaded rows its tables' rows come from (see Wires). */

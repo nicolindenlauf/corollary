@@ -27,20 +27,20 @@ import type {
   Templates,
   WidgetHandle,
 } from "../api.ts";
-import { type QueryClient, QueryObserver } from "@tanstack/query-core";
+import type { QueryClient } from "@tanstack/query-core";
 import { ChosenHandle } from "./chosen.ts";
 import type { Pool } from "../compute/pool.ts";
 import { sheetKey, type SheetRequest } from "../compute/protocol.ts";
 import { type Calculations, Sheet } from "../compute/sheet.ts";
 
-import { rowsQuery } from "../data/rows.ts";
+import { type Loads, loadStateOf } from "../data/loads.ts";
 import { type Sockets, socketsOf } from "../data/sockets.ts";
 import { SheetGraph } from "../engine/graph.ts";
 
 import { calcPinsOf, calcSettingsOf, inputsOf } from "../engine/settings.ts";
 import type { CalcSettings } from "../engine/settings.ts";
 import { type RowTree, treesOf } from "../engine/tree.ts";
-import { Emitter } from "./handle.ts";
+import { Emitter, sameJson } from "./handle.ts";
 import { HistoryHandleImpl } from "./history.ts";
 import { TableHandleImpl } from "./table.ts";
 import { sheetTemplates } from "./templates.ts";
@@ -79,13 +79,12 @@ type Makings = {
   inputs: Record<string, unknown>;
   data: Record<string, unknown>;
   loaded: Loaded;
+  /** Why the rows that couldn't be loaded aren't there, by table (see SessionData.unavailable). */
+  unavailable: Record<string, string>;
   /** How often the viewer asked to calculate again what the engine failed on: each time a new
    * sheet, in a new session. */
   renewals: number;
 };
-
-/** A query of what a sheet loads, by its key (see rows.ts). */
-type Loading<T> = QueryObserver<T, Error, T, T, string[]>;
 
 const sameMakings = (a: Makings, b: Makings) =>
   (Object.keys(a) as (keyof Makings)[]).every((part) => a[part] === b[part]);
@@ -132,8 +131,7 @@ export class SheetHandleImpl implements SheetHandle {
   private readonly sockets: Sockets;
   private readonly tables: Map<string, TableHandleImpl>;
   private readonly widgets: Map<string, WidgetHandleImpl>;
-  private readonly rowQueries: Loading<unknown[]>[];
-  private readonly dataQueries: { name: string; query: Loading<unknown> }[];
+  private readonly loads: Loads;
   private readonly events = new Emitter<SheetEvent>();
   /** Told when the sheet calculating now changes: what follows it (histories) follows. */
   private readonly sheets = new Emitter<"sheet">();
@@ -158,11 +156,18 @@ export class SheetHandleImpl implements SheetHandle {
   /** Each part of what a sheet is made of as last worked out, with the JSON it was made of. */
   private readonly stable = new Map<string, { key: string; value: unknown }>();
   /** The sheet's own data as last worked out (see `data`), of what its queries had then. */
-  private lastData: { found: unknown[]; data: Record<string, unknown> } | null = null;
+  private lastData: { found: Map<string, unknown>; data: Record<string, unknown> } | null = null;
   private lastLoaded: Loaded | null = null;
 
-  constructor(engine: EngineParts, request: SheetRequest, def: SheetDef, options: OpenOptions) {
+  constructor(
+    engine: EngineParts,
+    request: SheetRequest,
+    def: SheetDef,
+    loads: Loads,
+    options: OpenOptions,
+  ) {
     this.engine = engine;
+    this.loads = loads;
     this.request = request;
     this.params = request.params;
     this.key = sheetKey(request);
@@ -199,25 +204,6 @@ export class SheetHandleImpl implements SheetHandle {
           templates.widgets.get(widget.id)!,
         ),
       ]),
-    );
-    // Each table's rows (and the rows of the table each loaded row gives, see
-    // RowsLoader.each), and the sheet's own data that loads, each loaded once opened.
-    this.rowQueries = tables.map(
-      (table) =>
-        new QueryObserver(engine.client, rowsQuery(this.key, table, engine.config.rowsFreshMs)),
-    );
-    this.dataQueries = Object.entries(def.data).flatMap(([name, data]) =>
-      "load" in data
-        ? [
-            {
-              name,
-              query: new QueryObserver<unknown, Error, unknown, unknown, string[]>(engine.client, {
-                queryKey: ["data", this.key, name],
-                queryFn: ({ signal }) => data.load(signal),
-              }),
-            },
-          ]
-        : [],
     );
     this.made = this.makings();
     this.sheet = this.sheetOf(this.made);
@@ -269,8 +255,7 @@ export class SheetHandleImpl implements SheetHandle {
     this.stops = [
       this.source.subscribe(() => this.changed()),
       this.observations.subscribe(() => this.changed()),
-      ...this.rowQueries.map((query) => query.subscribe(() => this.changed())),
-      ...this.dataQueries.map(({ query }) => query.subscribe(() => this.changed())),
+      ...this.queries().map((query) => query.subscribe(() => this.changed())),
       this.engine.pool.subscribe(() => this.update()),
       // What took too long, calculated again by the new time limit (see PageConfig.workers).
       this.engine.config.workers.timeLimit.subscribe(() => this.sheet.retryTimedOut()),
@@ -295,6 +280,10 @@ export class SheetHandleImpl implements SheetHandle {
 
   private handles() {
     return [...this.tables.values(), ...this.widgets.values()];
+  }
+
+  private queries() {
+    return [...this.loads.rows, ...this.loads.data.values()];
   }
 
   // ---------------------------------------------------------------------- following changes
@@ -344,44 +333,41 @@ export class SheetHandleImpl implements SheetHandle {
     const previous = this.state;
     const next = this.stateNow();
     const changed: SheetEvent[] = [];
-    const activity =
-      next.activity.calculating === previous.activity.calculating &&
-      next.activity.downloading === previous.activity.downloading
-        ? previous.activity
-        : (changed.push("activity"), next.activity);
-    const tables =
-      JSON.stringify(next.tables) === JSON.stringify(previous.tables)
-        ? previous.tables
-        : (changed.push("tables"), next.tables);
-    const averaged = sameSet(next.averaged, previous.averaged)
-      ? previous.averaged
-      : (changed.push("averaged"), next.averaged);
-    const dataAt =
-      next.dataAt?.join(" ") === previous.dataAt?.join(" ")
-        ? previous.dataAt
-        : (changed.push("dataAt"), next.dataAt);
+    /** A part of it: the one before where that is the same, else told. */
+    const part = <K extends SheetEvent>(
+      key: K,
+      same: (a: SheetState[K], b: SheetState[K]) => boolean = sameJson,
+    ): SheetState[K] => {
+      if (same(next[key], previous[key])) return previous[key];
+      changed.push(key);
+      return next[key];
+    };
+    const state: SheetState = {
+      def: previous.def,
+      activity: part("activity"),
+      tables: part("tables"),
+      data: part("data"),
+      averaged: part("averaged", sameSet),
+      dataAt: part("dataAt"),
+    };
     if (changed.length === 0) return;
-    this.state = { def: previous.def, activity, tables, averaged, dataAt };
+    this.state = state;
     for (const event of changed) this.events.emit(event);
   }
 
   private stateNow(): SheetState {
-    const rows = this.rowQueries.map((query) => query.getCurrentResult());
-    const data = this.dataQueries.map(({ query }) => query.getCurrentResult());
+    const { rows, data } = this.loads;
     return {
       def: this.declared,
       activity: {
         calculating: this.engine.pool.busy() || this.stale,
-        downloading: [...rows, ...data].some((result) => result.isFetching),
+        downloading: this.queries().some((query) => query.getCurrentResult().isFetching),
       },
       tables: Object.fromEntries(
-        this.def.tables.map((table, i) => {
-          const { data: loaded, error } = rows[i];
-          return [
-            table.id,
-            { complete: loaded !== undefined, error: error === null ? null : error.message },
-          ];
-        }),
+        this.def.tables.map((table, i) => [table.id, loadStateOf(rows[i])]),
+      ),
+      data: Object.fromEntries(
+        Object.keys(this.def.data).map((name) => [name, loadStateOf(data.get(name))]),
       ),
       averaged: this.sheet.averagedSlots(),
       dataAt: this.sheet.dataAt(),
@@ -403,6 +389,7 @@ export class SheetHandleImpl implements SheetHandle {
       inputs: this.same("inputs", inputsOf(settings)),
       data: this.data(),
       loaded: this.loaded(),
+      unavailable: this.same("unavailable", this.unavailable()),
       renewals: this.renewals,
     };
   }
@@ -418,23 +405,35 @@ export class SheetHandleImpl implements SheetHandle {
 
   /** The sheet's own data (see SheetDef.data), by name: undefined until it has loaded. */
   private data(): Record<string, unknown> {
-    const found = this.dataQueries.map(({ query }) => query.getCurrentResult().data);
+    const found = new Map(
+      [...this.loads.data].map(([name, query]) => [name, query.getCurrentResult().data]),
+    );
     const last = this.lastData;
-    if (last !== null && found.every((data, i) => data === last.found[i])) return last.data;
+    if (last !== null && [...found].every(([name, data]) => data === last.found.get(name)))
+      return last.data;
     const data = Object.fromEntries(
-      Object.entries(this.def.data).map(([name, of]) =>
-        "value" in of
-          ? [name, of.value]
-          : [name, found[this.dataQueries.findIndex((known) => known.name === name)]],
-      ),
+      Object.entries(this.def.data).map(([name, of]) => [
+        name,
+        "value" in of ? of.value : found.get(name),
+      ]),
     );
     this.lastData = { found, data };
     return data;
   }
 
+  /** Why each table's rows that couldn't be loaded aren't there. */
+  private unavailable(): Record<string, string> {
+    return Object.fromEntries(
+      this.def.tables.flatMap(({ id }, i) => {
+        const { complete, error } = loadStateOf(this.loads.rows[i]);
+        return complete || error === null ? [] : [[id, error]];
+      }),
+    );
+  }
+
   /** The rows loaded so far (see Loaded): made anew as any table's load. */
   private loaded(): Loaded {
-    const of = this.rowQueries.map((query) => query.getCurrentResult().data);
+    const of = this.loads.rows.map((query) => query.getCurrentResult().data);
     const last = this.lastLoaded;
     if (last !== null && of.every((rows, i) => rows === last.of[i])) return last;
     const { tables } = this.def;
@@ -468,6 +467,7 @@ export class SheetHandleImpl implements SheetHandle {
         pinned: made.pins,
         inputs: made.inputs,
         data: made.data,
+        unavailable: made.unavailable,
         observations: made.observations,
         wires: made.loaded.sent.id,
       },

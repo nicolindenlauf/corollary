@@ -66,6 +66,7 @@ import { slotOrder } from "../engine/settings.ts";
 import { columnTopic, type Sheet, type Topic } from "../compute/sheet.ts";
 import type { Sockets } from "../data/sockets.ts";
 import { CellHandleImpl } from "./cell.ts";
+import { sameJson } from "./handle.ts";
 import {
   arrangedGroups,
   arrangedOf,
@@ -153,9 +154,6 @@ type Published = {
   pinned: readonly string[];
   drawn: Drawn;
 };
-
-/** Whether two states are the same: equal as JSON (functions left out). */
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** What of a column's state changes while its sheet is open (see SlotState): its filter's
  * column is its own, the same. */

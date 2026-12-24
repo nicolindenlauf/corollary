@@ -6,6 +6,7 @@
 import type { CellHandle, CellState, SlotDef } from "../api.ts";
 import { Failed } from "../engine/failed.ts";
 import { cellValue } from "../engine/filters.ts";
+import { tellAll } from "../engine/listeners.ts";
 
 import { PENDING, type Sheet, type Topic } from "../compute/sheet.ts";
 
@@ -55,7 +56,7 @@ export abstract class SheetFollower {
   };
 
   protected tell() {
-    for (const listener of [...this.listeners]) listener();
+    tellAll([...this.listeners]);
   }
 }
 

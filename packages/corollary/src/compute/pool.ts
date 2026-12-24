@@ -27,6 +27,7 @@
  * turns (see `pageLoads`).
  */
 import type { PageConfig } from "../api.ts";
+import { tellAll } from "../engine/listeners.ts";
 import type {
   FromWorker,
   SessionData,
@@ -139,6 +140,10 @@ const start = (script: string): Worker => {
   return new Worker(URL.createObjectURL(blob), { type: "module" });
 };
 
+/** The longest a timer runs, in milliseconds: one set for longer (e.g. Infinity) would end at
+ * once. */
+const LONGEST_TIMER = 2 ** 31 - 1;
+
 /** What the pool is made of: its workers (see PageConfig.workers). */
 type PoolConfig = { workers: PageConfig["workers"] };
 
@@ -232,7 +237,7 @@ export class Pool {
     const was = this.items.size > 0;
     this.items.set(item.id, item);
     this.queue.add(item);
-    if (!was) for (const told of this.listeners) told();
+    if (!was) tellAll(this.listeners);
     this.dispatchSoon();
     return item;
   }
@@ -274,7 +279,7 @@ export class Pool {
     if (item.state === "queued") this.queue.remove(item);
     item.state = "ended";
     this.items.delete(item.id);
-    if (this.items.size === 0) for (const told of this.listeners) told();
+    if (this.items.size === 0) tellAll(this.listeners);
     const open = this.sessions.get(item.session);
     if (open === undefined) return;
     open.items--;
@@ -524,7 +529,7 @@ export class Pool {
     slot.since = now;
     slot.timer = setTimeout(
       () => this.timeOut(slot),
-      this.config.workers.timeLimit.get() - (slot.spent.get(part) ?? 0),
+      Math.min(this.config.workers.timeLimit.get() - (slot.spent.get(part) ?? 0), LONGEST_TIMER),
     );
   }
 

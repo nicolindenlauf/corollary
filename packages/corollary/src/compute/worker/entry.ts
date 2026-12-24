@@ -125,6 +125,7 @@ const open = async (data: SessionData): Promise<Session> => {
     pinned,
     inputs,
     data: data.data,
+    unavailable: data.unavailable,
     order: new ObservationOrder(data.observations),
     rows,
     traces,

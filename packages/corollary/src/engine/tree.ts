@@ -180,8 +180,26 @@ export class RowTree {
   }
 }
 
-/** Each table's rows, from what it loaded (by table, see RowsLoader.each), in their tree: the
- * page and its workers build them alike. */
+const placed = new WeakMap<TableSpec<AnyRow>, WeakMap<readonly unknown[], RowTree>>();
+
+/** A table's rows, from what it loaded (see RowsLoader.each), in their tree: made once of each
+ * load. Throws where they can't be placed (e.g. two siblings with the same id). */
+export const treeOf = (table: TableSpec<AnyRow>, loaded: readonly unknown[]): RowTree => {
+  let ofTable = placed.get(table);
+  if (ofTable === undefined) placed.set(table, (ofTable = new WeakMap()));
+  let tree = ofTable.get(loaded);
+  if (tree === undefined) {
+    tree = new RowTree(
+      table,
+      loaded.flatMap((one) => table.rows.each(one)),
+    );
+    ofTable.set(loaded, tree);
+  }
+  return tree;
+};
+
+/** Each table's rows, from what it loaded (by table), in their tree (see treeOf): the page and
+ * its workers build them alike. */
 export const treesOf = (
   tables: readonly TableSpec<AnyRow>[],
   loaded: Record<string, unknown[]>,
@@ -190,6 +208,6 @@ export const treesOf = (
     tables.map((table) => {
       const of = loaded[table.id];
       if (of === undefined) throw new Error(`No rows loaded for table ${table.id}`);
-      return [table.id, new RowTree(table, of.flatMap(table.rows.each))];
+      return [table.id, treeOf(table, of)];
     }),
   );

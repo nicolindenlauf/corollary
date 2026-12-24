@@ -30,6 +30,7 @@ import { Failed } from "../engine/failed.ts";
 import { columnMatches } from "../engine/filters.ts";
 import { type SheetGraph, slotKey, type ValuePlace } from "../engine/graph.ts";
 import { cellOrigin, columnKey, entryKey, ONE_ROW } from "../engine/keys.ts";
+import { tellAll } from "../engine/listeners.ts";
 import {
   averagedSlots,
   calcVariant,
@@ -226,7 +227,7 @@ type SheetInput = {
   wires: Wires;
   /** Each table's rows as loaded, in their tree. */
   rows: ReadonlyMap<string, RowTree>;
-  /** Tables whose rows have loaded: what reads the rows of others waits (see `waits`). */
+  /** Tables whose rows have loaded: what reads the rows of others waits, or fails (see `waits`). */
   complete: ReadonlySet<string>;
   /** Makes the sheet anew, in a new session (see Sheet.retry): its host's. */
   renew: () => void;
@@ -322,7 +323,7 @@ export class Sheet {
     this.order = new ObservationOrder(input.session.observations);
     this.current = this.order.current;
     this.settings = input.session.settings;
-    const { settings, pinned, inputs, data } = input.session;
+    const { settings, pinned, inputs, data, unavailable } = input.session;
     this.keys = new ValueKeys({
       graph: input.graph,
       settings,
@@ -330,6 +331,7 @@ export class Sheet {
       inputs,
       data,
       rows: input.rows,
+      unavailable,
       order: this.order,
     });
   }
@@ -387,7 +389,7 @@ export class Sheet {
       const told = new Set<Topic>([ALL, ...this.arrived]);
       this.arrived.clear();
       for (const topic of told) this.versions.set(topic, (this.versions.get(topic) ?? 0) + 1);
-      for (const topic of told) for (const listener of this.listeners.get(topic) ?? []) listener();
+      for (const topic of told) tellAll(this.listeners.get(topic) ?? []);
       // In a task of its own: what was told is drawn by then.
       setTimeout(() => {
         setTimeout(() => {
@@ -1698,14 +1700,16 @@ export class Sheet {
   // --------------------------------------------------------------------------------------
 
   /** Whether a slot's values (by key) wait for the rows of a table that hasn't loaded (see
-   * SheetGraph.gatheredTablesOf): worked out once each. */
+   * SheetGraph.gatheredTablesOf), nor failed to (then they fail, see SessionData.unavailable):
+   * worked out once each. */
   private readonly waiting = new Map<string, boolean>();
 
   private waits(key: string) {
     let waits = this.waiting.get(key);
     if (waits === undefined) {
+      const { complete, session } = this.input;
       waits = [...this.graph.gatheredTablesOf(key)].some(
-        (table) => !this.input.complete.has(table),
+        (table) => !complete.has(table) && !Object.hasOwn(session.unavailable, table),
       );
       this.waiting.set(key, waits);
     }

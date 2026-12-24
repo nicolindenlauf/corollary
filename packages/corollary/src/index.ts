@@ -138,7 +138,7 @@ export { HIDDEN, START } from "./engine/positions.ts";
 
 export type { Handle } from "./api.ts";
 export type { GroupRun, GroupState, ItemHandle } from "./api.ts";
-export type { OpenOptions, SheetEvent, SheetHandle, SheetState, TableLoad } from "./api.ts";
+export type { LoadState, OpenOptions, SheetEvent, SheetHandle, SheetState } from "./api.ts";
 export type {
   ColumnInput,
   ColumnState,

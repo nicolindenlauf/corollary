@@ -427,6 +427,11 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
   the order of columns and entries (and which are hidden), column widths, and entered inputs
   are all paths in `SheetSettings`. Only what calculations read
   calculates anything again.
+- **Loading:** a sheet's state (`useHandle(sheet)`) says of each table's rows (`tables`) and of its
+  own data (`data`) whether they are there, or why they couldn't be loaded, and what it is doing
+  (`activity`: loading, calculating). A value reading data that isn't there reads none; one
+  reading the rows of a table waits for them, and fails where they couldn't be loaded
+  (`unavailable`, its `message` saying why).
 - **Opened anew:** `useSheet` opens its sheet anew as what it is opened with changes (e.g. its
   params). Until the new one has opened, the one before stays drawn, so the page doesn't blank;
   its `params` say which it is, for what your page draws beside it. Of another id it is null
@@ -510,7 +515,7 @@ keep. A series' entries are taken to stay as they are once there, but its newest
 | `packages/corollary/src/`           | The package: its entry points (`index.ts`, `worker.ts`, `react.ts`) and its public types (`api.ts`: the entry points re-export them, the engine imports them)                                                                                              |
 | `…/engine/`                         | The calculation's parts: how values, formulas and reads work (`reads.ts`), the specs a sheet is made of (`spec.ts`) and their graph (`graph.ts`), the kinds of values (`kinds.ts`), settings, filters, averages and the keys values are kept under         |
 | `…/compute/`                        | Calculating: the workers (`pool.ts`, one per core but the page's own), what they calculate with (`worker/`: the evaluator, the series' observations and kept values), and the page's values as it reads them (`sheet.ts`)                                  |
-| `…/data/`, `…/handles/`, `…/react/` | Loading a sheet's rows (`data/rows.ts`) and the sockets asking for settings (`data/sockets.ts`); the handles an app draws from (a sheet, a table, a widget, a cell, a history); the React entry's hooks and the arrows (`react/links/`)                    |
+| `…/data/`, `…/handles/`, `…/react/` | Loading a sheet's rows and its own data (`data/loads.ts`), and the sockets asking for settings (`data/sockets.ts`); the handles an app draws from (a sheet, a table, a widget, a cell, a history); the React entry's hooks and the arrows (`react/links/`) |
 | `apps/playground/`                  | The example above, grown to use every feature (`pnpm dev`): a shop over days, dice over runs; and the engine's tests on it, through its API and as drawn, in headless Chromium (`test/`, `pnpm test`). The example itself, as above and tested (`readme/`) |
 | `scripts/`                          | What the package's build and publishing run, and the check of the package as packed (`pnpm check:package`)                                                                                                                                                 |
 

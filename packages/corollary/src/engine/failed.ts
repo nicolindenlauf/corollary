@@ -1,10 +1,10 @@
 /**
  * A value that has none, and why: its calculation took too long (the worker calculating it
- * was stopped at the time limit, see compute/pool.ts), the series' observation it is
- * couldn't be loaded (see SeriesLoader), code it runs failed (see CalculationError), or the
- * engine failed on it (a worker, its scripts not loading, or the engine's own code; not the
- * value's calculation: calculated again when the viewer retries, see CellHandle.retry). Every
- * value calculated from it fails too.
+ * was stopped at the time limit, see compute/pool.ts), the series' observation it is (see
+ * SeriesLoader) or the rows of a table it reads (see SessionData.unavailable) couldn't be loaded,
+ * code it runs failed (see CalculationError), or the engine failed on it (a worker, its scripts
+ * not loading, or the engine's own code; not the value's calculation: calculated again when the
+ * viewer retries, see CellHandle.retry). Every value calculated from it fails too.
  */
 
 import type { FailureReason } from "../api.ts";
@@ -13,7 +13,7 @@ export class Failed {
   /** The value that failed so, by its key: this one, or one it reads (`inherited`). */
   readonly origin: string;
   readonly inherited: boolean;
-  /** What went wrong, for an error (see CalculationError). */
+  /** What went wrong, for an error (see CalculationError) or a table's rows not loaded. */
   readonly message: string | null;
   constructor(
     reason: FailureReason,

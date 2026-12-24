@@ -3,15 +3,16 @@
  * value, sorting, a value's history, entering a value, and its language. Its settings are kept
  * in tare in memory, reset after each test.
  */
-import type { SheetHandle } from "@nico.lindenlauf/corollary";
+import type { Loader, SheetHandle } from "@nico.lindenlauf/corollary";
 import { LINKS_DEFAULTS, SheetLinks, useLinkTarget } from "@nico.lindenlauf/corollary/react";
 import { tare } from "@nico.lindenlauf/tare";
-import { afterEach, beforeAll, expect, it } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import { App } from "../src/App.tsx";
 import { engine, SETUPS, type SheetSetup } from "../src/engine.tsx";
 import { SHEET, VIEWER } from "../src/settings.ts";
+import { sheetOf } from "../src/sheets.ts";
 
 beforeAll(() => tare.start({ storage: null }));
 afterEach(() => tare.reset(""));
@@ -190,6 +191,16 @@ it("stays drawn as the shop opens over more days, its days following", async () 
   await expect.element(screen.getByText("Size M")).toBeVisible();
   // The same element: the page never went.
   expect(document.querySelector("table")).toBe(table);
+});
+
+it("tells what its sheet couldn't load", async () => {
+  const { opened } = sheetOf("shop", SETUPS.shop.params).data as Record<string, Loader<unknown>>;
+  const load = vi.spyOn(opened, "load").mockRejectedValue(new Error("Offline"));
+  const screen = await render(<App />);
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Couldn't load opened (Offline)");
+  load.mockRestore();
 });
 
 it("sorts by a column's title, the sort kept in tare and undone", async () => {

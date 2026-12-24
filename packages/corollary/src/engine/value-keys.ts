@@ -93,8 +93,10 @@ export type KeyInputs = {
   inputs: Record<string, unknown>;
   /** The sheet's own data loaded so far, by name (see SheetDef.data). */
   data: Record<string, unknown>;
-  /** Each table's rows as loaded, in their tree (see RowTree). */
+  /** Each table's rows as loaded, in their tree (see RowTree); and those that couldn't be: why
+   * (see SessionData.unavailable). */
   rows: ReadonlyMap<string, RowTree>;
+  unavailable: Record<string, string>;
   /** The sheet's observations (see Observations). */
   order: ObservationOrder;
 };
@@ -240,13 +242,19 @@ export class ValueKeys {
     )}`;
   }
 
-  /** A table's rows' data as of `at` (see rowHash). */
+  /** A table's rows' data as of `at` (see rowHash), or why they couldn't be loaded. */
   private tableHash(table: string, at: string): string {
     const cacheKey = `${table}@${at}`;
     let found = this.tableHashes.get(cacheKey);
     if (found === undefined) {
-      const rows = [...(this.of.rows.get(table)?.keys() ?? [])];
-      found = hash(rows.map((rowKey) => this.rowHash(table, rowKey, at)).join(","));
+      const { rows, unavailable } = this.of;
+      found = Object.hasOwn(unavailable, table)
+        ? `!${hash(unavailable[table])}`
+        : hash(
+            [...(rows.get(table)?.keys() ?? [])]
+              .map((rowKey) => this.rowHash(table, rowKey, at))
+              .join(","),
+          );
       this.tableHashes.set(cacheKey, found);
     }
     return found;

@@ -2,6 +2,10 @@
  * How a handle (see api.ts's Handle: its state now, and events when it changes) tells those
  * listening to it.
  */
+import { tellAll } from "../engine/listeners.ts";
+
+/** Whether two states are the same: equal as JSON (functions left out). */
+export const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Who is told of a handle's events (see Handle.on). */
 export class Emitter<E extends string> {
@@ -26,6 +30,6 @@ export class Emitter<E extends string> {
   };
 
   emit(event: E) {
-    for (const listener of [...(this.listeners.get(event) ?? []), ...this.all]) listener();
+    tellAll([...(this.listeners.get(event) ?? []), ...this.all]);
   }
 }

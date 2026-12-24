@@ -8,11 +8,12 @@ import {
   type Observations,
   type Series,
 } from "@nico.lindenlauf/corollary";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, it, onTestFinished, vi } from "vitest";
+import { createPageClient } from "../../../packages/corollary/src/data/page-client.ts";
 import { PAGE_CONFIG } from "../src/engine.tsx";
 import { SMALL, smallSheet } from "./small.ts";
 import workerUrl from "./small.worker.ts?worker&url";
-import { openDef, row, valueOf } from "./support.ts";
+import { openDef, type Opened, row, valueOf } from "./support.ts";
 
 const engineOf = (timeLimit: number) =>
   createEngine({
@@ -147,6 +148,89 @@ it("doesn't use filters in calculations that choose their rows by each other", a
   release();
 });
 
+it("tells of values after a listener of the app's threw", async () => {
+  const reported = vi.spyOn(window, "reportError").mockImplementation(() => {});
+  const { sheet, release } = await open("entering");
+  const [quick, later] = [sheet.widget("w").cell("twice"), sheet.widget("later").cell("thrice")];
+  const seen: unknown[] = [];
+  quick.subscribe(() => {
+    throw new Error("The app's");
+  });
+  // Told in the same frame, and in one after it.
+  quick.subscribe(() => seen.push(valueOf(quick)));
+  later.subscribe(() => seen.push(valueOf(later)));
+  await expect.poll(() => seen).toEqual([2, 3]);
+  expect(reported).toHaveBeenCalledWith(new Error("The app's"));
+  release();
+  reported.mockRestore();
+});
+
+it("says which of its own data is there, and why what isn't", async () => {
+  const { sheet, release } = await open("holding");
+  const there = { complete: true, error: null };
+  const coming = { complete: false, error: null };
+  expect(sheet.get().data).toEqual({
+    given: there,
+    loaded: coming,
+    gone: coming,
+    thrown: coming,
+  });
+  const told = vi.fn();
+  sheet.on("data", told);
+  const gone = { complete: false, error: "No such data" };
+  const thrown = { complete: false, error: "404" };
+  await expect.poll(() => sheet.get().data).toEqual({ given: there, loaded: there, gone, thrown });
+  expect(told.mock.calls.length).toBeLessThanOrEqual(3);
+  const cell = (entry: string) => valueOf(sheet.widget("w").cell(entry));
+  await expect
+    .poll(() => ["given", "loaded", "gone", "thrown"].map(cell))
+    .toEqual([1, 2, "none", "none"]);
+  release();
+});
+
+it("loads what it is given without a network too", async () => {
+  // As a client of the app's own is mounted, of the same library: it hears of the network.
+  const client = createPageClient();
+  client.mount();
+  window.dispatchEvent(new Event("offline"));
+  onTestFinished(() => {
+    window.dispatchEvent(new Event("online"));
+    client.unmount();
+  });
+  const { sheet, release } = await open("given", [{ id: "a", n: 1 }]);
+  await expect.poll(() => valueOf(sheet.table("t").cell(row("a"), "n"))).toBe(1);
+  release();
+});
+
+it("says why rows that can't be placed aren't there", async () => {
+  const { sheet, release } = await open("given", [
+    { id: "a", n: 1 },
+    { id: "a", n: 2 },
+  ]);
+  await expect
+    .poll(() => sheet.get().tables.t)
+    .toEqual({ complete: false, error: 't has the row ["a"] twice' });
+  await expect.poll(() => sheet.get().activity).toEqual({ calculating: false, downloading: false });
+  release();
+});
+
+it("fails what reads the rows of a table that couldn't be loaded, until they are", async () => {
+  const cells = ({ sheet }: Opened) => ["sum", "twice"].map((id) => sheet.widget("all").cell(id));
+  const first = await open("trying");
+  const failed = { status: "failed", reason: "unavailable", message: "No such rows" };
+  await expect
+    .poll(() => cells(first).map((cell) => cell.get()))
+    .toMatchObject([
+      { ...failed, origin: "all/sum", inherited: false },
+      { ...failed, origin: "all/sum", inherited: true },
+    ]);
+  first.release();
+  // Loaded again as it is opened again: none, which is no failure.
+  const next = await open("trying");
+  await expect.poll(() => cells(next).map(valueOf)).toEqual([0, 0]);
+  next.release();
+});
+
 it("takes what is entered where only a nested formula reads it", async () => {
   const { sheet, release } = await open("nested");
   const table = sheet.table("t");
@@ -188,6 +272,14 @@ it("sorts by a column with a space in its id as its values arrive", async () => 
   release();
 });
 
+it("lets values take as long as they do without a limit", async () => {
+  const unlimited = engineOf(Infinity);
+  const { sheet, release } = await open("entering", null, observed("1"), unlimited);
+  await expect.poll(() => valueOf(sheet.widget("w").cell("twice"))).toBe(2);
+  release();
+  unlimited.close();
+});
+
 it("averages a part split on some observations, and a number the newest item lacks", async () => {
   const { sheet, release } = await open("mixed", null, observed("1", "2"));
   const w = sheet.widget("w");
@@ -197,5 +289,18 @@ it("averages a part split on some observations, and a number the newest item lac
     .poll(() => valueOf(w.cell("parts")))
     .toMatchObject({ parts: { p: 15 }, summary: 15 });
   await expect.poll(() => valueOf(w.cell("items"))).toMatchObject({ items: [{ id: "a", ms: 4 }] });
+  release();
+});
+
+it("names the value whose formula broke, of what reads it too", async () => {
+  const { sheet, release } = await open("throwing");
+  const fine = sheet.widget("w").cell("fine");
+  await expect
+    .poll(() => fine.get())
+    .toMatchObject({
+      status: "failed",
+      reason: "engine",
+      message: "w/broken: TypeError: not a function",
+    });
   release();
 });

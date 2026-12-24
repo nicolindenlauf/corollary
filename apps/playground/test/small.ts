@@ -11,6 +11,7 @@ import {
   parent,
   rows,
   series,
+  sheetData,
   widget,
   type ColumnDef,
   type EntryDef,
@@ -70,6 +71,7 @@ const sheet = (tables: TableDef<Row>[], widgets: Record<string, EntryDef[]> = {}
   })),
 });
 
+const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const busy = (ms: number) => {
   const end = performance.now() + ms;
   while (performance.now() < end);
@@ -161,6 +163,36 @@ const adding = () =>
     },
   );
 
+/** How often the rows of `trying` were asked for. */
+let tries = 0;
+
+/** A table whose rows can't be loaded the first time, and are none the next; what adds them up, and
+ * what reads that. */
+const trying = () => {
+  const none = table("t", [], [n]);
+  const load = async () => {
+    tries += 1;
+    if (tries === 1) throw new Error("No such rows");
+    return [];
+  };
+  return sheet([{ ...none, rows: { ...none.rows, load } }], {
+    all: [
+      slot(
+        "sum",
+        "float",
+        formula({ all: rows("t", { n: col<number>("n") }) }, ({ all }) =>
+          sum(all.map(({ n }) => n)),
+        ),
+      ),
+      slot(
+        "twice",
+        "float",
+        formula({ sum: widget<{ sum: number }>("all").get("sum") }, ({ sum }) => sum * 2),
+      ),
+    ],
+  });
+};
+
 /** A row and one under it, its value by the observation (10 on the first, 20 on the second …) and
  * its parent's. */
 const under = () =>
@@ -232,6 +264,74 @@ const crossed = () => {
     );
   return sheet([reading("a", "ofB"), reading("b", "ofA")], { ofA: adds("a"), ofB: adds("b") });
 };
+
+/** Two values of what is entered, one of them there later. */
+const entering = () => {
+  const entered = widget<{ n: number }>("w").get("n");
+  return sheet([], {
+    w: [
+      slot(
+        "n",
+        "float",
+        formula({ n: input(1) }, ({ n }) => n),
+      ),
+      slot(
+        "twice",
+        "float",
+        formula({ n: entered }, ({ n }) => n * 2),
+      ),
+    ],
+    later: [
+      slot(
+        "thrice",
+        "float",
+        formula({ n: entered }, ({ n }) => {
+          busy(150);
+          return n * 3;
+        }),
+      ),
+    ],
+  });
+};
+
+/** Data given, loaded after a while and failing to load (saying why, or throwing no error), a value
+ * reading each. */
+const holding = (): SheetDef => {
+  const held = <T>(name: string) => sheetData(name, source, (data: { n: T }) => data.n);
+  return {
+    ...sheet([], {
+      w: ["given", "loaded", "gone", "thrown"].map((name) =>
+        slot(
+          name,
+          "float",
+          formula({ n: held<number>(name) }, ({ n }) => n),
+        ),
+      ),
+    }),
+    data: {
+      given: { value: { n: 1 } },
+      loaded: {
+        load: async () => {
+          await later(100);
+          return { n: 2 };
+        },
+      },
+      gone: {
+        load: async () => {
+          throw new Error("No such data");
+        },
+      },
+      thrown: {
+        load: async () => {
+          throw 404;
+        },
+      },
+    },
+  };
+};
+
+/** The rows given. */
+const given = (loaded: Row[]) => sheet([table("t", loaded, [n])]);
 
 /** A row that something is entered into, as it has rows under it; into the one under it too, where
  * `own` says what stands there until then. */
@@ -316,16 +416,40 @@ const mixed = () =>
     ],
   });
 
+/** A formula throwing what is no value's failure, read by another. */
+const throwing = () =>
+  sheet([], {
+    w: [
+      slot(
+        "fine",
+        "float",
+        formula({ n: widget<{ broken: number }>("w").get("broken") }, ({ n }) => n),
+      ),
+      slot(
+        "broken",
+        "float",
+        formula({}, (): number => {
+          throw new TypeError("not a function");
+        }),
+      ),
+    ],
+  });
+
 const SHEETS: Record<string, (params: never) => SheetDef> = {
   making,
   adding,
+  trying,
   under,
   loading,
   crossed,
+  entering,
+  holding,
+  given,
   nested,
   dated,
   spaced,
   mixed,
+  throwing,
 };
 
 export const smallSheet = (id: string, params: unknown) => SHEETS[id](params as never);

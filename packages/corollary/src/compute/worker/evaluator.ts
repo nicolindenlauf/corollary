@@ -52,6 +52,7 @@ import type {
   Kind,
   Observed,
   Part,
+  Read,
   ReadOf,
   Reads,
   Relation,
@@ -143,8 +144,19 @@ class DependencyFailed {
   }
 }
 
+/** Thrown where a formula throws what is no value's failure (see CalculationError): the engine's
+ * failure on its whole item, naming the value whose formula it is. */
+class FormulaBroke extends Error {
+  constructor(origin: string, error: unknown) {
+    super(`${origin}: ${String(error)}`, { cause: error });
+  }
+  override toString() {
+    return this.message;
+  }
+}
+
 /** The failure a calculation's error stands for, if any: thrown as it is where what the value
- * reads of its own fails it (its series' observation unavailable). */
+ * reads of its own fails it (its series' observation, or a table's rows, unavailable). */
 const failureOf = (error: unknown, key: string): Failed | null => {
   if (error instanceof Failed) return error;
   if (error instanceof CalculationError) return new Failed("error", key, false, error.message);
@@ -532,7 +544,7 @@ export class Evaluator {
               () =>
                 cellOf(
                   spec,
-                  this.solve(formula, reads, (read, name) =>
+                  this.solve(originOf(place, rowKey), formula, reads, (read, name) =>
                     this.readValue(place, rowKey, at, read, name),
                   ),
                 ),
@@ -597,10 +609,11 @@ export class Evaluator {
       this.large.delete(this.large.keys().next().value!);
   }
 
-  /** A formula's value: its function of its declared reads' values (each `valueOf`, by its
-   * name), read in turn; none, without calculating it, where a value it reads is none (see
-   * reads.ts's propagatesNone). */
+  /** The value of the formula of `origin`: its function of its declared reads' values (each
+   * `valueOf`, by its name), read in turn; none, without calculating it, where a value it reads
+   * is none (see reads.ts's propagatesNone). */
   private solve(
+    origin: string,
     fn: FormulaFn,
     reads: Map<string, ResolvedRead>,
     valueOf: (read: ReadOf<unknown>, name: string) => unknown,
@@ -616,9 +629,13 @@ export class Evaluator {
       value = fn(inputs as Inputs<Reads>);
     } catch (error) {
       if (error === READ_NONE) return null;
-      throw error;
+      // What it reads of a history may need what isn't there, or have failed, or broken itself.
+      if (error instanceof Needs || error instanceof FormulaBroke || failureOf(error, origin))
+        throw error;
+      throw new FormulaBroke(origin, error);
     }
-    if (value === undefined) throw new Error(`A formula gave no value: ${codeOf(fn)}`);
+    if (value === undefined)
+      throw new FormulaBroke(origin, `A formula gave no value: ${codeOf(fn)}`);
     return value;
   }
 
@@ -668,7 +685,7 @@ export class Evaluator {
         );
       }
       case "rows":
-        return this.tableRows(key, name, read.columns, at);
+        return this.tableRows(key, name, read, at);
       case "data":
         return read.take(this.row(ofRow().table, rowKey) as never) ?? null;
       case "series":
@@ -918,13 +935,17 @@ export class Evaluator {
 
   /** Columns of every row of a table a `rows` read (`read`, by name) of the entry `key` reads,
    * by their names there: of the rows the page gathered at `at` (their values given, by
-   * column, see Task.rows), those a filter used in calculations leaves out left out. */
+   * column, see Task.rows), those a filter used in calculations leaves out left out. Where the
+   * table's rows couldn't be loaded, it fails (see SessionData.unavailable). */
   private tableRows(
     key: string,
     read: string,
-    columns: Reads,
+    { table, columns }: Extract<Read, { from: "rows" }>,
     at: string,
   ): Record<string, unknown>[] {
+    const { unavailable } = this.input;
+    if (Object.hasOwn(unavailable, table))
+      throw new Failed("unavailable", key, false, unavailable[table]);
     const wanted = { reader: key, read, at };
     const given = this.attempt().rows[rowsAt(wanted)];
     if (given === undefined) {

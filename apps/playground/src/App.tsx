@@ -89,9 +89,13 @@ const SheetPage = ({ setup }: { setup: SheetSetup }) => {
   );
 };
 
-/** What the sheet is doing, the observation it shows, and its settings' controls. */
+/** What the sheet is doing and what it couldn't load, the observation it shows, and its
+ * settings' controls. */
 const Toolbar = ({ sheet, setup }: { sheet: SheetHandle; setup: SheetSetup }) => {
-  const { activity } = useHandle(sheet);
+  const { activity, tables, data } = useHandle(sheet);
+  const failed = Object.entries({ ...tables, ...data }).flatMap(([name, { error }]) =>
+    error === null ? [] : [`${name} (${error})`],
+  );
   const { kept, over, options } = setup;
   const observations = useSyncExternalStore(
     options.observations.subscribe,
@@ -163,6 +167,11 @@ const Toolbar = ({ sheet, setup }: { sheet: SheetHandle; setup: SheetSetup }) =>
           Reset
         </button>
       </span>
+      {failed.length > 0 && (
+        <span className="failed" role="alert">
+          Couldn't load {failed.join(", ")}
+        </span>
+      )}
       <span className="activity" aria-live="polite">
         {activity.downloading ? "Loading…" : activity.calculating ? "Calculating…" : "Up to date"}
       </span>

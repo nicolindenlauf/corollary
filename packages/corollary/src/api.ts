@@ -738,9 +738,10 @@ export type PageConfig = SharedConfig & {
     count: number;
     /** How long one part of an item (a row with all its values; of a ValuesTarget, a row at
      * an observation) may calculate in an attempt before its worker is replaced, in
-     * milliseconds, as the app keeps it (e.g. a setting of the viewer's): as it is now, and when
-     * it changes. A value past it fails as too long (see FailedData); once it changes, those
-     * are calculated again (see compute/sheet.ts's retryTimedOut). */
+     * milliseconds (Infinity: as long as it takes), as the app keeps it (e.g. a setting of the
+     * viewer's): as it is now, and when it changes. A value past it fails as too long (see
+     * FailedData); once it changes, those are calculated again (see compute/sheet.ts's
+     * retryTimedOut). */
     timeLimit: TimeLimitSource;
     /** What the workers are given when they start, for the app's own (see WorkerConfig.series):
      * plain data. */
@@ -966,19 +967,25 @@ export type SheetHandle = Handle<SheetState, SheetEvent> & {
   release: () => void;
 };
 
-/** A table's rows as loaded: whether they are all there, and why their last load failed
- * (loaded again when the sheet is opened again). */
-export type TableLoad = { complete: boolean; error: string | null };
+/** What a sheet loads, a table's rows or its own data, as loaded: whether it is there, and why
+ * its last load failed (a table's also where its rows can't be placed, e.g. two with the same id).
+ * Loaded again when the sheet is opened again. */
+export type LoadState = { complete: boolean; error: string | null };
 
 /** What it is doing (calculating: its workers busy, or a new sheet coming; downloading: its
- * rows or data), each table's rows as loaded, the slots averaged (shown or used in
- * calculations), by key: what they read, they read over time (see SheetLinksProps), and the
+ * rows or data), each table's rows and its own data as loaded, the slots averaged (shown or used
+ * in calculations), by key: what they read, they read over time (see SheetLinksProps), and the
  * observations its data holds. */
 export type SheetState = {
   /** The sheet as declared. */
   def: SheetDef;
   activity: { calculating: boolean; downloading: boolean };
-  tables: Record<string, TableLoad>;
+  /** Each table's rows, by its id. A value reading those of a table waits for them, and fails
+   * where they couldn't be loaded (see FailureReason). */
+  tables: Record<string, LoadState>;
+  /** Its own data (see SheetDef.data), by name; what is given is there from the start. A value
+   * reading some that isn't there reads none. */
+  data: Record<string, LoadState>;
   averaged: ReadonlySet<string>;
   /** The sheet's observations (see Observations) its rows' data holds: those any loaded row's
    * series read by a column has (see SeriesObservation), in order, as far as its rows have
@@ -986,7 +993,7 @@ export type SheetState = {
   dataAt: readonly string[] | null;
 };
 
-export type SheetEvent = "activity" | "tables" | "averaged" | "dataAt";
+export type SheetEvent = Exclude<keyof SheetState, "def">;
 
 /** What a table and a widget have alike: their slots as the viewer's settings arrange them,
  * and what the viewer does to them (a table's sockets naming a column, a widget's an entry).
@@ -1317,9 +1324,10 @@ export type CellState<K extends Kind = Kind> = { def: SlotDef } & (
 );
 
 /** Why a value has none: it took too long (its worker stopped at the time limit), the series'
- * observation it is couldn't be loaded, code it runs failed (see CalculationError), or the
- * engine failed on it (a worker, its scripts, the engine's own code: calculated again on
- * retrying). Implemented: engine/failed.ts. */
+ * observation it is or the rows of a table it reads couldn't be loaded (the rows' load says why,
+ * see LoadState), code it runs failed (see CalculationError), or the engine failed on it (a
+ * worker, its scripts, the engine's own code: calculated again on retrying). Implemented:
+ * engine/failed.ts. */
 export type FailureReason = "timeout" | "unavailable" | "error" | "engine";
 
 /** Where a value is: a column's of a row, or a widget's. */
