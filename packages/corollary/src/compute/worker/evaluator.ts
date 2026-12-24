@@ -65,6 +65,7 @@ import {
   averageValues,
   calcVariant,
   type How,
+  shownVariant,
   variantsOf,
 } from "../../engine/averages.ts";
 import { codeOf } from "../../engine/code.ts";
@@ -872,12 +873,19 @@ export class Evaluator {
   }
 
   /** Whether a row fails a filter used in calculations (see CalcSettings) at `at`, by its own
-   * values: a failed one filters as no value, as the table filters it (see rows.ts). */
-  private failsFilters(table: string, rowKey: string, at: string): boolean {
+   * values (`variant`: as calculations read them, or as the page shows them): a failed one
+   * filters as no value, as the table filters it (see rows.ts). */
+  private failsFilters(
+    table: string,
+    rowKey: string,
+    at: string,
+    variant: typeof calcVariant,
+  ): boolean {
     const { filters } = this.input.settings;
     return this.filteredColumns(table).some((id) => {
       const place = { table, column: id };
-      const value = this.evaluate(place, rowKey, at);
+      const how = variant(this.graph, this.input.settings, slotKey(place));
+      const value = this.value(place, rowKey, at, how);
       return !columnMatches(
         this.graph.defOf(place),
         value instanceof Failed ? null : value,
@@ -891,7 +899,14 @@ export class Evaluator {
    * at `at`: it neither passes them nor is pinned (see SessionData.pinned). One shown only for
    * a row above or under it is left out too (see handles/table.ts: drawn, not counted). */
   excluded(table: string, rowKey: string, at: string): boolean {
-    return !this.isPinned(table, rowKey) && this.failsFilters(table, rowKey, at);
+    return !this.isPinned(table, rowKey) && this.failsFilters(table, rowKey, at, calcVariant);
+  }
+
+  /** Whether nothing asks for a row's values at `at` for itself: what reads its table's rows
+   * leaves it out (see `excluded`), and the table doesn't list it, by its values as it shows
+   * them (a column averaged only there may pass where its own value doesn't). */
+  unasked(table: string, rowKey: string, at: string): boolean {
+    return this.excluded(table, rowKey, at) && this.failsFilters(table, rowKey, at, shownVariant);
   }
 
   /** Whether a row is pinned (see SessionData.pinned): it counts as passing the filters. */

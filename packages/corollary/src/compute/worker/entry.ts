@@ -256,7 +256,7 @@ const tree = (
   for (let index = 0; index < all.length; index++) {
     const row = all[index];
     calculate(row, (column) => filtered.has(column) || column === labels || column === making);
-    if (needs.attempt(() => evaluator.excluded(table, row, at))?.value === false) passing.push(row);
+    if (needs.attempt(() => evaluator.unasked(table, row, at))?.value === false) passing.push(row);
     addMade(row);
   }
   const shown = new Set(

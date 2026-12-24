@@ -592,7 +592,7 @@ export class TableHandleImpl
   ): Drawn {
     const tree = sheet.tree(this.id);
     const pins = new Set(pinned);
-    const keys = [...tree.keys()];
+    const keys = sheet.rowKeys(this.id);
     const passing = new Set(
       active.length === 0
         ? keys

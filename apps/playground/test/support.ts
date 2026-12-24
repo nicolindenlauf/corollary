@@ -12,6 +12,7 @@ import {
   type CellHandle,
   type Engine,
   type Observations,
+  type SheetDef,
   type SheetHandle,
 } from "@nico.lindenlauf/corollary";
 import { createTare, type Tare } from "@nico.lindenlauf/tare";
@@ -55,14 +56,16 @@ export type Opened = {
   release: () => void;
 };
 
-export const openSheet = async (
+/** Opens a sheet an engine has, declared as `def`. */
+export const openDef = async (
   engine: Engine,
-  id: SheetId,
+  id: string,
   params: unknown,
   observations: Observations,
+  def: SheetDef,
 ): Promise<Opened> => {
   const registry = createTare();
-  const kept = keptSheet(registry, id, engine.defaultsOf(sheetOf(id, params)));
+  const kept = keptSheet(registry, id, engine.defaultsOf(def));
   registry.start({ storage: null });
   let shown = observations;
   const listeners = new Set<() => void>();
@@ -93,6 +96,14 @@ export const openSheet = async (
     },
   };
 };
+
+/** Opens a sheet of the playground's. */
+export const openSheet = (
+  engine: Engine,
+  id: SheetId,
+  params: unknown,
+  observations: Observations,
+) => openDef(engine, id, params, observations, sheetOf(id, params));
 
 /** A cell's value where it has one, else its status ("pending", "none", "failed"). */
 export const valueOf = (cell: CellHandle): unknown => {

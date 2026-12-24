@@ -149,9 +149,9 @@ type Calculation = {
  * just before it. */
 const priorityOf = (calculation: Calculation) => Math.min(...calculation.wanters.values());
 
-/** What an item's key names but its pinned rows and what it depends on (see treeItem,
- * widgetItem): a table's tree or a widget at an observation. Items alike in it are of the same
- * values, of sheets before and after a change (see Sheet.seed). */
+/** What an item's key names but what hides its rows (see Sheet.hiding) and what it depends on
+ * (see treeItem, widgetItem): a table's tree or a widget at an observation. Items alike in it are
+ * of the same values, of sheets before and after a change (see Sheet.seed). */
 const placeOf = (queryKey: readonly unknown[]) => JSON.stringify(queryKey.slice(0, 6));
 
 /** The items an engine is calculating (see createEngine), each once for every sheet and item
@@ -273,13 +273,14 @@ type Used = {
 
 /** A table's rows in their tree, those its rows column made among them as far as known (see
  * Sheet.full): the tree each made row is in (its maker's, see Trees), the rows made in each
- * tree, and the rows whose rows column isn't there yet (more may be made), each with its tree;
- * grown as their rows columns arrive (a value never changes once there). */
+ * tree, those each row made, and by tree the rows whose rows column isn't there yet (more may be
+ * made); grown as their rows columns arrive (a value never changes once there, see `grow`). */
 type Full = {
   tree: RowTree;
   made: Map<string, string>;
   byRoot: Map<string, string[]>;
-  waiting: [maker: string, root: string][];
+  byMaker: Map<string, string[]>;
+  waiting: Map<string, string[]>;
 };
 
 export class Sheet {
@@ -304,8 +305,8 @@ export class Sheet {
   /** Each table's rows whose values at the observation the page shows arrived, as they did
    * (see arrivedRows). */
   private readonly arrivals = new Map<string, string[]>();
-  /** Its values' change dates (see changeDates), as of the rows made then (see `made`). */
-  private dates: { made: number; of: (place: ValuePlace, rowKey: string) => string[] } | undefined;
+  /** Its values' change dates (see changeDates), as of the rows made then (see `grow`). */
+  private dates: { grown: number; of: (place: ValuePlace, rowKey: string) => string[] } | undefined;
   /** How many of the page's mounts hold it (see `retain`), whether its session is open in the
    * workers, whether it is gone, whether its items are listed, and how many calculations it
    * started that haven't ended (its session stays open while they run, see closeIfGone). */
@@ -646,14 +647,26 @@ export class Sheet {
     return item;
   }
 
-  /** A tree at an observation (see protocol.ts's Target), its rows pinned (see pinnedIn) told
-   * apart: they decide which of its rows the filters hide. */
+  /** What tells apart which of a tree's rows an item holds every value of (see protocol.ts's
+   * Target: of one the filters used in calculations hide, only some): those filters, which of
+   * their columns' values each tests, and the tree's rows pinned (see pinnedIn); "" without such
+   * filters. */
+  private hiding(table: string, root: string): string {
+    const filters = this.tableSpec(table).columns.flatMap((column) => {
+      const key = columnKey(table, column.id);
+      const filter = this.settings.filters[key];
+      return filter === undefined ? [] : [[column.id, this.calcHow(key), filter]];
+    });
+    return filters.length === 0 ? "" : hash(JSON.stringify([filters, this.pinnedIn(table, root)]));
+  }
+
+  /** A tree at an observation (see protocol.ts's Target), told apart by what hides its rows (see
+   * `hiding`). */
   private treeItem(table: string, root: string, at: string): SheetItem {
     return this.known(`tree\u0000${table}\u0000${root}\u0000${at}`, () => {
       const rows = this.trees(table).rowsOf.get(root);
       if (rows === undefined) throw new Error(`No tree ${table}/${root}`);
       const parts = this.keys.treeParts(table, rows, at);
-      const pinned = this.pinnedIn(table, root);
       return {
         queryKey: [
           "item",
@@ -662,7 +675,7 @@ export class Sheet {
           table,
           root,
           at,
-          pinned.length === 0 ? "" : hash(pinned.join("\n")),
+          this.hiding(table, root),
           partsHash(parts),
         ],
         target: { kind: "tree", table, rows, at },
@@ -689,8 +702,8 @@ export class Sheet {
    * an item: its key names, at each of its observations, what its tree's values there depend
    * on (the tree its rows are in, of a table's: see treeParts, of its rows loaded and every
    * column of its table, so of the rows made under them too), or its widget's (see
-   * widgetParts), and the rows pinned of a tree it gathers (they pass the filters, see
-   * `passes`); calculated by the worker of its tree's or widget's partition. */
+   * widgetParts), and what hides the rows of a tree it gathers (see `hiding`); calculated by the
+   * worker of its tree's or widget's partition. */
   private valuesItem(target: ValuesTarget, partition: number): SheetItem {
     const name = `values\u0000${JSON.stringify(target)}`;
     return this.known(name, () => {
@@ -704,7 +717,6 @@ export class Sheet {
               ),
             )
           : at.map((on) => partsHash(this.keys.widgetParts(place.widget, on)));
-      const pinned = "table" in place && target.gathered ? this.pinnedIn(place.table, root!) : [];
       return {
         queryKey: [
           "item",
@@ -713,7 +725,7 @@ export class Sheet {
           hash(name),
           "",
           "",
-          pinned.length === 0 ? "" : hash(pinned.join("\n")),
+          "table" in place && target.gathered ? this.hiding(place.table, root!) : "",
           hash(parts.join(",")),
         ],
         target,
@@ -795,6 +807,8 @@ export class Sheet {
       topics.push(columnTopic(target.table, column));
       rows.add(row);
     }
+    if (target.kind === "tree" && target.at === this.current)
+      this.grow(target.table, target.rows[0]);
     if (target.kind === "tree" && rows.size > 0) {
       let log = this.arrivals.get(target.table);
       if (log === undefined) this.arrivals.set(target.table, (log = []));
@@ -813,13 +827,11 @@ export class Sheet {
     return { rows: from === 0 ? log : log.slice(from), next: log.length };
   }
 
-  /** An item's data, of one it reads or not. */
+  /** An item's data, of one it reads or not: as it is there now (a sheet let go of is told no
+   * more, but what it calculates may go on for the one after it, see closeIfGone). */
   private dataOf(item: SheetItem): ItemData | undefined {
     // By its hash, the query's (see `known`): by its key, every read would hash it again.
-    return (
-      this.used.get(item.hash)?.data ??
-      (this.input.client.getQueryCache().get(item.hash)?.state.data as ItemData | undefined)
-    );
+    return this.input.client.getQueryCache().get(item.hash)?.state.data as ItemData | undefined;
   }
 
   // --------------------------------------------------------------------------------------
@@ -1348,6 +1360,7 @@ export class Sheet {
           calculation,
           this.treeItem(table, root, at),
           (data) => {
+            if (!this.madeKnownIn(table, root)) return undefined;
             const rows = new Map<string, GatheredRow | null>();
             for (const rowKey of this.rowsOfTree(table, root)) {
               const found = this.gatheredRow(table, rowKey, columns, (id) => data.values[id]);
@@ -1389,6 +1402,14 @@ export class Sheet {
     const partitions = [...this.partitions(at)];
     const trees = await Promise.all(
       this.trees(table).roots.map(async (root) => {
+        // Its rows are the same at every observation: those made, its tree's item has.
+        if (this.graph.rowsColumnOf(table) !== null)
+          await this.ready(
+            calculation,
+            this.treeItem(table, root, this.current),
+            () => this.madeKnownIn(table, root) || undefined,
+            `${table}/${root}, read by ${reader}`,
+          );
         const byPartition = await Promise.all(
           partitions.map(([partition, dates]) =>
             this.gatheredAt(table, root, columns, slots, dates, partition, reader, calculation),
@@ -1518,9 +1539,13 @@ export class Sheet {
   private dataDates: readonly string[] | null | undefined;
 
   /** A table's rows: those loaded, then those its rows column makes as far as known (see
-   * `full`). */
+   * `full`), each row's in the order of the rows making them, whichever was there first. */
   rowKeys(table: string) {
-    return [...this.tree(table).keys()];
+    const { byMaker } = this.full(table);
+    const keys = [...this.loaded(table).keys()];
+    // Those made may make some in turn: they are gone through too.
+    if (byMaker.size > 0) for (const key of keys) keys.push(...(byMaker.get(key) ?? []));
+    return keys;
   }
 
   row(table: string, rowKey: string) {
@@ -1536,43 +1561,43 @@ export class Sheet {
     return tree;
   }
 
-  /** Each table's rows with those its rows column made (see `full`), worked out again as its
-   * rows column's values arrive. */
-  private readonly fulls = new Map<string, { version: number; full: Full }>();
+  /** Each table's rows with those its rows column made (see `full`), and how often any were
+   * added. */
+  private readonly fulls = new Map<string, Full>();
+  private grown = 0;
 
-  /** A table's rows in their tree with those its rows column made as far as known (see Full):
-   * of each row, loaded or made, its rows column's value as the page shows it, its rows added
-   * under it (see RowTree.add; those it can't add, the workers fail on, see Evaluator.make).
-   * Grown as rows columns arrive: of the rows waiting for theirs, those whose has. */
+  /** A table's rows in their tree with those its rows column made as far as known (see Full). */
   private full(table: string): Full {
-    const column = this.graph.rowsColumnOf(table);
-    let found = this.fulls.get(table);
-    if (found === undefined) {
-      const trees = this.trees(table);
-      found = {
-        version: -1,
-        full: {
-          tree: column === null ? this.loaded(table) : this.loaded(table).copy(),
-          made: new Map(),
-          byRoot: new Map(),
-          waiting:
-            column === null
-              ? []
-              : trees.roots.flatMap((root) =>
-                  trees.rowsOf.get(root)!.map((row) => [row, root] as [string, string]),
-                ),
-        },
+    let full = this.fulls.get(table);
+    if (full === undefined) {
+      const making = this.graph.rowsColumnOf(table) !== null;
+      const { roots, rowsOf } = this.trees(table);
+      full = {
+        tree: making ? this.loaded(table).copy() : this.loaded(table),
+        made: new Map(),
+        byRoot: new Map(),
+        byMaker: new Map(),
+        waiting: new Map(making ? roots.map((root) => [root, rowsOf.get(root)!]) : []),
       };
-      this.fulls.set(table, found);
+      this.fulls.set(table, full);
+      for (const root of roots) this.grow(table, root);
     }
-    const version = column === null ? 0 : this.versionOf([columnTopic(table, column.id)]);
-    if (found.version === version) return found.full;
-    found.version = version;
-    const { tree, made, byRoot } = found.full;
-    const waiting: [string, string][] = [];
-    const visit = (maker: string, root: string, making: string) => {
+    return full;
+  }
+
+  /** Adds the rows made in a tree since (see Full): of each row waiting for its rows column's
+   * value, loaded or made, as the page shows it, its rows under it (see RowTree.add; those it
+   * can't add, the workers fail on, see Evaluator.make). Of the values as they are there, told
+   * yet or not (see `bump`): what a calculation gathers is of every row (see `gather`). */
+  private grow(table: string, root: string) {
+    const { tree, made, byRoot, byMaker, waiting } = this.full(table);
+    const makers = waiting.get(root);
+    if (makers === undefined) return;
+    const { id: making } = this.graph.rowsColumnOf(table)!;
+    const still: string[] = [];
+    const visit = (maker: string) => {
       const value = this.valueIn(table, root, maker, making, this.current);
-      if (value === PENDING) waiting.push([maker, root]);
+      if (value === PENDING) still.push(maker);
       if (!Array.isArray(value)) return;
       let keys: string[];
       try {
@@ -1580,18 +1605,28 @@ export class Sheet {
       } catch {
         return;
       }
-      let inTree = byRoot.get(root);
-      if (inTree === undefined) byRoot.set(root, (inTree = []));
+      if (keys.length === 0) return;
+      this.grown++;
+      byMaker.set(maker, keys);
+      byRoot.set(root, [...(byRoot.get(root) ?? []), ...keys]);
       for (const key of keys) {
         made.set(key, root);
-        inTree.push(key);
-        visit(key, root, making);
+        visit(key);
       }
     };
-    if (column !== null)
-      for (const [maker, root] of found.full.waiting) visit(maker, root, column.id);
-    found.full.waiting = waiting;
-    return found.full;
+    makers.forEach(visit);
+    if (still.length === 0) waiting.delete(root);
+    else waiting.set(root, still);
+  }
+
+  /** Whether every row made in a tree is known (see `full`): until then, what reads its rows
+   * waits. (With the rows column itself waiting for a table's rows, see `waits`, so does what
+   * reads these: nothing shows it.) */
+  private madeKnownIn(table: string, root: string): boolean {
+    const making = this.graph.rowsColumnOf(table);
+    if (making === null || this.waits(columnKey(table, making.id))) return true;
+    this.grow(table, root);
+    return !this.full(table).waiting.has(root);
   }
 
   /** A table's rows in their tree, those its rows column made as far as known (see `full`). */
@@ -1606,6 +1641,7 @@ export class Sheet {
 
   /** The rows of a tree (see Trees): those loaded, and those made in it as far as known. */
   private rowsOfTree(table: string, root: string): string[] {
+    this.grow(table, root);
     const rows = this.trees(table).rowsOf.get(root) ?? [];
     const made = this.full(table).byRoot.get(root);
     return made === undefined ? rows : [...rows, ...made];
@@ -1754,15 +1790,9 @@ export class Sheet {
   /** The observations a slot's value of a row may change on (see changeDatesOf): of the rows
    * made as far as known, worked out again once more are (see `full`). */
   changeDates(place: ValuePlace, rowKey: string): string[] {
-    const made = this.versionOf(
-      this.graph.spec.tables.flatMap((table) => {
-        const column = this.graph.rowsColumnOf(table.id);
-        return column === null ? [] : [columnTopic(table.id, column.id)];
-      }),
-    );
-    if (this.dates?.made !== made)
+    if (this.dates?.grown !== this.grown)
       this.dates = {
-        made,
+        grown: this.grown,
         of: changeDatesOf({
           graph: this.graph,
           order: this.order,
@@ -1783,7 +1813,7 @@ export class Sheet {
   private madeKnown(): boolean {
     return this.graph.spec.tables.every(
       (table) =>
-        this.graph.rowsColumnOf(table.id) === null || this.full(table.id).waiting.length === 0,
+        this.graph.rowsColumnOf(table.id) === null || this.full(table.id).waiting.size === 0,
     );
   }
 
