@@ -22,7 +22,6 @@ import { slotOrder } from "../engine/settings.ts";
 import { slotInput } from "../engine/reads.ts";
 import type { WidgetSpec } from "../engine/spec.ts";
 
-import { CellHandleImpl } from "./cell.ts";
 import {
   arrangedGroups,
   arrangedOf,
@@ -34,6 +33,7 @@ import {
   NONE,
   sameList,
 } from "./item.ts";
+import type { LastValues } from "./last.ts";
 import type { ItemTemplatesOf } from "./templates.ts";
 import { averageState, editorState, showingOf } from "./value.ts";
 
@@ -53,7 +53,6 @@ export class WidgetHandleImpl
   private readonly original: string[];
   /** Whether it is in view, as last told (see `showing`). */
   private inView = false;
-  private readonly cells = new Map<string, CellHandleImpl>();
   private stopValues: (() => void) | null = null;
 
   constructor(
@@ -61,9 +60,10 @@ export class WidgetHandleImpl
     graph: SheetGraph,
     source: SettingsSource,
     sockets: ReturnType<Sockets["widget"]>,
+    last: LastValues,
     templates: ItemTemplatesOf,
   ) {
-    super(source, sockets);
+    super(source, sockets, last, (entry) => ({ widget: id, entry }));
     this.id = id;
     this.graph = graph;
     const spec = graph.widgetSpec(id);
@@ -122,7 +122,7 @@ export class WidgetHandleImpl
           input,
           of.input,
           (entered) => this.enter(def.id, entered),
-          this.cellOf(def),
+          this.cellAt(ONE_ROW, def),
         );
   }
 
@@ -133,24 +133,8 @@ export class WidgetHandleImpl
   readonly cell = (entry: string): CellHandle => {
     const known = this.byId.get(entry);
     if (known === undefined) throw new Error(`Unknown entry ${this.id}.${entry}`);
-    return this.cellOf(known.def);
+    return this.cellAt(ONE_ROW, known.def);
   };
-
-  /** An entry's cell, made once: also its editor's (see EditorState.cell), made with its state. */
-  private cellOf(def: EntryDef): CellHandleImpl {
-    const entry = def.id;
-    let cell = this.cells.get(entry);
-    if (cell === undefined) {
-      cell = new CellHandleImpl(this.owner, {
-        def,
-        value: (sheet) => sheet.value({ widget: this.id, entry }, ONE_ROW),
-        topic: (sheet) => sheet.cellTopic({ widget: this.id, entry }, ONE_ROW),
-        history: (sheet) => sheet.showsHistory({ widget: this.id, entry }, ONE_ROW),
-      });
-      this.cells.set(entry, cell);
-    }
-    return cell;
-  }
 
   /** Follows a new sheet: told whether it is in view, its entries' values heard (auto-hiding
    * leaves out those showing nothing). */

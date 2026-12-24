@@ -11,7 +11,8 @@
  * listed first.
  *
  * It follows the sheet calculating now (see item.ts's `attach`): its rows are worked out again
- * as the values they are worked out from arrive, not as any value does (see columnTopic).
+ * as the values they are worked out from arrive, not as any value does (see columnTopic); until
+ * then, of what these were last (see `standing`).
  */
 import type {
   AnyRow,
@@ -57,6 +58,7 @@ import { compareKeys, isActive, resetPart } from "../engine/filters.ts";
 import type { SheetGraph } from "../engine/graph.ts";
 import { columnKey } from "../engine/keys.ts";
 import { pathKeys } from "../engine/tree.ts";
+import type { LastValues } from "./last.ts";
 import type { ItemTemplatesOf } from "./templates.ts";
 import { averageState, editorState, inputTakes } from "./value.ts";
 import { slotInput } from "../engine/reads.ts";
@@ -65,7 +67,6 @@ import { slotOrder } from "../engine/settings.ts";
 
 import { columnTopic, type Sheet, type Topic } from "../compute/sheet.ts";
 import type { Sockets } from "../data/sockets.ts";
-import { CellHandleImpl } from "./cell.ts";
 import { sameJson } from "./handle.ts";
 import {
   arrangedGroups,
@@ -87,6 +88,7 @@ import {
   optionValue,
   rowMatches,
   rowSortKey,
+  type Standing,
 } from "./rows.ts";
 import type { TableSpec } from "../engine/spec.ts";
 
@@ -176,6 +178,8 @@ export class TableHandleImpl
   private readonly formulas: Map<string, Formula>;
   private readonly templates: Map<string, SlotTemplates>;
   private readonly tanstack: Table<Features, TableRow>;
+  /** Its columns as TanStack's. */
+  private readonly columnDefs: unknown[];
   private state: TableState;
 
   // What it listens to and has heard (see Listened).
@@ -199,8 +203,6 @@ export class TableHandleImpl
    * row's worked out again once its values arrive (see Sheet.arrivedRows). */
   private matched: { filters: string; from: number; rows: Map<string, boolean> } | null = null;
   private data: { key: string; drawn: Drawn } | null = null;
-  /** Its columns as TanStack's, made once per sheet followed (their sort values its). */
-  private columnDefs: unknown[] | null = null;
   private listed: { from: unknown[]; rows: TanStackRow[] } | null = null;
   private rowStates = new Map<string, RowState>();
   /** The rows on screen, as last told (see `showing`). */
@@ -229,10 +231,11 @@ export class TableHandleImpl
     graph: SheetGraph,
     source: SettingsSource,
     sockets: ReturnType<Sockets["table"]>,
+    last: LastValues,
     width: ValueWidth,
     templates: ItemTemplatesOf,
   ) {
-    super(source, sockets);
+    super(source, sockets, last, (column) => ({ table: id, column }));
     this.id = id;
     this.templates = templates.slots;
     this.graph = graph;
@@ -250,6 +253,21 @@ export class TableHandleImpl
         graph.formulaOf({ table: id, column: column.id }),
       ]),
     );
+    this.columnDefs = this.def.columns.map((column) => ({
+      id: column.id,
+      // What it sorts by (see rowSortKey): of rows drawn as one, the top one's.
+      accessorFn: (row: TableRow): SortKey | undefined =>
+        rowSortKey(this.standing, row.sortedAs, column) ?? undefined,
+      // Rows keeping their place (see TableRow) keep their order among each other.
+      sortFn: (a: TanStackRow, b: TanStackRow, id: string) =>
+        a.original.keepsPlace && b.original.keepsPlace
+          ? 0
+          : compareKeys(a.getValue<SortKey>(id), b.getValue<SortKey>(id), false),
+      // Rows without a value last, whichever way it is sorted.
+      sortUndefined: "last" as const,
+      size: this.width(column).start,
+      minSize: this.width(column).min,
+    }));
     this.tanstack = constructTable({
       features,
       data: [],
@@ -291,23 +309,10 @@ export class TableHandleImpl
 
   readonly get = () => this.state;
 
-  /** Its cells' handles, by row and column: kept as long as it is (see CellHandleImpl). */
-  private readonly cells = new Map<string, CellHandleImpl>();
   readonly cell = (row: string, column: string): CellHandle => {
-    const key = `${row}\n${column}`;
-    let cell = this.cells.get(key);
-    if (cell === undefined) {
-      const def = this.byId.get(column);
-      if (def === undefined) throw new Error(`Unknown column ${this.id}.${column}`);
-      cell = new CellHandleImpl(this.owner, {
-        def,
-        value: (sheet) => sheet.value({ table: this.id, column }, row),
-        topic: (sheet) => sheet.cellTopic({ table: this.id, column }, row),
-        history: (sheet) => sheet.showsHistory({ table: this.id, column }, row),
-      });
-      this.cells.set(key, cell);
-    }
-    return cell;
+    const def = this.byId.get(column);
+    if (def === undefined) throw new Error(`Unknown column ${this.id}.${column}`);
+    return this.cellAt(row, def);
   };
 
   // ---------------------------------------------------------------------- following a sheet
@@ -316,7 +321,6 @@ export class TableHandleImpl
    * screen. */
   protected follow() {
     this.data = null;
-    this.columnDefs = null;
     this.rowsDecidedFrom = 0;
     this.matched = null;
     for (const { stop } of this.listened.values()) stop();
@@ -491,28 +495,11 @@ export class TableHandleImpl
         .map((key) => [key, true]),
     );
 
-    if (this.columnDefs === null)
-      this.columnDefs = this.def.columns.map((column) => ({
-        id: column.id,
-        // What it sorts by (see rowSortKey): of rows drawn as one, the top one's.
-        accessorFn: (row: TableRow): SortKey | undefined =>
-          rowSortKey(sheet, this.id, row.sortedAs, column) ?? undefined,
-        // Rows keeping their place (see TableRow) keep their order among each other.
-        sortFn: (a: TanStackRow, b: TanStackRow, id: string) =>
-          a.original.keepsPlace && b.original.keepsPlace
-            ? 0
-            : compareKeys(a.getValue<SortKey>(id), b.getValue<SortKey>(id), false),
-        // Rows without a value last, whichever way it is sorted.
-        sortUndefined: "last" as const,
-        size: this.width(column).start,
-        minSize: this.width(column).min,
-      }));
-
     const setOptions = (empty: string[]) =>
       table_setOptions(this.tanstack, (prev) => ({
         ...prev,
         data: drawn.rows,
-        columns: this.columnDefs! as typeof prev.columns,
+        columns: this.columnDefs as typeof prev.columns,
         state: {
           columnOrder: arranged.shown,
           columnPinning: { start: [labels], end: NONE },
@@ -593,9 +580,7 @@ export class TableHandleImpl
     const pins = new Set(pinned);
     const keys = sheet.rowKeys(this.id);
     const passing = new Set(
-      active.length === 0
-        ? keys
-        : keys.filter((key) => pins.has(key) || this.matches(sheet, key, active)),
+      active.length === 0 ? keys : keys.filter((key) => pins.has(key) || this.matches(key, active)),
     );
     const context = new Map<string, "above" | "below">();
     if (active.length > 0) {
@@ -802,25 +787,24 @@ export class TableHandleImpl
    * sheet and rows as they are then. */
   private readonly offers = new Map<string, Offered>();
 
-  /** Whether a row passes the filters by its own values (see `matched`): one not calculated yet
+  /** See Standing. */
+  private readonly standing: Standing = (key, column) =>
+    this.owner.last.standing(this.sheet, { table: this.id, column: column.id }, key);
+
+  /** Whether a row passes the filters by its own values (see `matched`): one never calculated yet
    * passes them until it is (see rowMatches). */
-  private matches(sheet: Sheet, key: string, filters: ActiveFilter[]) {
+  private matches(key: string, filters: ActiveFilter[]) {
     const known = this.matched!.rows;
     let found = known.get(key);
     if (found === undefined) {
-      found = filters.every(({ column, filter }) =>
-        rowMatches(sheet, this.id, key, column, filter),
-      );
+      found = this.passes(key, filters);
       known.set(key, found);
     }
     return found;
   }
 
-  private passes(sheet: Sheet, key: string, filters: ActiveFilter[], pins: ReadonlySet<string>) {
-    return (
-      pins.has(key) ||
-      filters.every(({ column, filter }) => rowMatches(sheet, this.id, key, column, filter))
-    );
+  private passes(key: string, filters: ActiveFilter[]) {
+    return filters.every(({ column, filter }) => rowMatches(this.standing, key, column, filter));
   }
 
   private offered(column: ColumnDef): Offered {
@@ -835,8 +819,8 @@ export class TableHandleImpl
       const pins = new Set(this.settings().pinned);
       return sheet
         .rowKeys(this.id)
-        .filter((key) => this.passes(sheet, key, others, pins))
-        .flatMap((key) => facetValues(sheet, this.id, key, column));
+        .filter((key) => pins.has(key) || this.passes(key, others))
+        .flatMap((key) => facetValues(this.standing, key, column));
     };
     const made: Offered = {
       // Every row's (see anyFacetValues), those the other filters leave none of disabled: the
@@ -849,12 +833,12 @@ export class TableHandleImpl
         );
         const all = sheet
           .rowKeys(this.id)
-          .flatMap((key) => anyFacetValues(sheet, this.id, key, column));
+          .flatMap((key) => anyFacetValues(this.standing, key, sheet.row(this.id, key), column));
         // A path's by the labels of the rows it names (see TableDef.labels), as its cell reads.
         const labels = this.byId.get(this.def.labels)!;
         const pathOrder = (path: unknown) =>
           pathKeys(path as unknown[])
-            .map((key) => String(rowSortKey(sheet, this.id, key, labels) ?? ""))
+            .map((key) => String(rowSortKey(this.standing, key, labels) ?? ""))
             .join(" / ");
         return optionsOf(column, all, column.kind === "path" ? pathOrder : undefined).map(
           (option) => (left.has(option.value) ? option : { ...option, disabled: true }),
@@ -870,9 +854,12 @@ export class TableHandleImpl
               [Infinity, -Infinity],
             );
       },
-      fields: () => (this.sheet === null ? [] : fieldChoices(this.sheet, this.id, column)),
+      fields: () =>
+        this.sheet === null ? [] : fieldChoices(this.sheet, this.id, this.standing, column),
       optionValue: (field, code) =>
-        this.sheet === null ? undefined : optionValue(this.sheet, this.id, column, field, code),
+        this.sheet === null
+          ? undefined
+          : optionValue(this.standing, this.sheet.rowKeys(this.id), column, field, code),
     };
     this.offers.set(id, made);
     return made;

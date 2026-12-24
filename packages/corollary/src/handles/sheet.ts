@@ -29,6 +29,7 @@ import type {
 } from "../api.ts";
 import type { QueryClient } from "@tanstack/query-core";
 import { ChosenHandle } from "./chosen.ts";
+import { LastValues } from "./last.ts";
 import type { Pool } from "../compute/pool.ts";
 import { sheetKey, type SheetRequest } from "../compute/protocol.ts";
 import { type Calculations, Sheet } from "../compute/sheet.ts";
@@ -138,6 +139,7 @@ export class SheetHandleImpl implements SheetHandle {
   private readonly owner = {
     sheet: () => this.sheet,
     onSheet: (listener: () => void) => this.sheets.on("sheet", listener),
+    last: new LastValues(),
   };
 
   /** The sheet calculating now, and what it was made of. */
@@ -188,6 +190,7 @@ export class SheetHandleImpl implements SheetHandle {
           this.graph,
           this.source,
           this.sockets.table(table.id),
+          this.owner.last,
           options.width,
           templates.tables.get(table.id)!,
         ),
@@ -201,12 +204,13 @@ export class SheetHandleImpl implements SheetHandle {
           this.graph,
           this.source,
           this.sockets.widget(widget.id),
+          this.owner.last,
           templates.widgets.get(widget.id)!,
         ),
       ]),
     );
     this.made = this.makings();
-    this.sheet = this.sheetOf(this.made);
+    this.sheet = this.sheetOf(this.made, null);
     this.state = this.stateNow();
   }
 
@@ -227,7 +231,14 @@ export class SheetHandleImpl implements SheetHandle {
   };
 
   readonly history = (at: HistoryTarget): HistoryHandle =>
-    new HistoryHandleImpl(this.owner, this.graph, at);
+    new HistoryHandleImpl(
+      this.owner,
+      this.graph,
+      at,
+      "widget" in at
+        ? this.widget(at.widget).cell(at.entry)
+        : this.table(at.table).cell(at.row, at.column),
+    );
 
   readonly setAutoHide = (on: boolean) => this.sockets.setAutoHide(on);
 
@@ -249,7 +260,7 @@ export class SheetHandleImpl implements SheetHandle {
     this.open = true;
     if (this.released) {
       this.made = this.makings();
-      this.sheet = this.sheetOf(this.made);
+      this.sheet = this.sheetOf(this.made, this.sheet);
       this.released = false;
     }
     this.stops = [
@@ -308,7 +319,7 @@ export class SheetHandleImpl implements SheetHandle {
     if (!sameMakings(made, this.made)) {
       const previous = this.sheet;
       this.made = made;
-      this.sheet = this.sheetOf(made);
+      this.sheet = this.sheetOf(made, previous);
       this.sheet.retain();
       for (const handle of this.handles()) {
         handle.detach();
@@ -451,7 +462,8 @@ export class SheetHandleImpl implements SheetHandle {
     return loaded;
   }
 
-  private sheetOf(made: Makings): Sheet {
+  /** A sheet of what it is made of, after the one the page showed before, if any. */
+  private sheetOf(made: Makings, before: Sheet | null): Sheet {
     const { graph, key } = this;
     return new Sheet({
       client: this.engine.client,
@@ -474,6 +486,7 @@ export class SheetHandleImpl implements SheetHandle {
       wires: made.loaded.sent,
       rows: made.loaded.rows,
       complete: made.loaded.complete,
+      before: before?.listings() ?? new Map(),
       renew: () => this.renew(),
     });
   }

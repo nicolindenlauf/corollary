@@ -18,6 +18,7 @@ import {
 import { useHandle } from "@nico.lindenlauf/corollary/react";
 import type { ReactNode } from "react";
 import { formatted, optionText } from "./format.ts";
+import { drawnOf } from "./shown.ts";
 
 export const NumberCell = ({ def, value }: ReadyCell) => formatted(def.kind, value as number);
 
@@ -84,7 +85,7 @@ export const Slider = ({ def, entered, range, takes, enter }: EditorState<"perce
 
 /** A text entered; while none is, what its slot makes of that stands in. */
 export const TextEditor = ({ def, cell, entered, enter }: EditorState<"text">) => {
-  const state = useHandle(cell);
+  const state = drawnOf(useHandle(cell));
   return (
     <input
       className="editor"

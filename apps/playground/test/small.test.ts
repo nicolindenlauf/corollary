@@ -166,6 +166,16 @@ it("tells of values after a listener of the app's threw", async () => {
   reported.mockRestore();
 });
 
+it("leaves out a column showing nothing in any row, not one whose rows aren't there", async () => {
+  const { sheet, release } = await open("late");
+  const table = sheet.table("t");
+  const seen = new Set<string>();
+  table.subscribe(() => seen.add(table.get().leftOut.join()));
+  await expect.poll(() => table.get().leftOut).toEqual(["none"]);
+  expect([...seen]).toEqual(["", "none"]);
+  release();
+});
+
 it("says which of its own data is there, and why what isn't", async () => {
   const { sheet, release } = await open("holding");
   const there = { complete: true, error: null };
@@ -270,6 +280,70 @@ it("sorts by a column with a space in its id as its values arrive", async () => 
   await expect
     .poll(() => table.get().rows.map(({ key }) => key))
     .toEqual([row("b"), row("c"), row("a")]);
+  release();
+});
+
+it("keeps its rows sorted and filtered as they were while calculated again", async () => {
+  const { sheet, release } = await open("ranked");
+  const table = sheet.table("t");
+  const rows = () => {
+    const { rows, count } = table.get();
+    return [rows.map(({ key }) => key), count.listed, count.total];
+  };
+  const range = () =>
+    table
+      .get()
+      .columns.find(({ id }) => id === "v")!
+      .filter.range();
+  table.toggleSort("v", { add: false });
+  table.filter("v", { max: 2.5 });
+  await expect.poll(rows).toEqual([[row("r1"), row("r2")], 2, 3]);
+  await expect.poll(range).toEqual([1, 3]);
+  const seen: ReturnType<typeof rows>[] = [];
+  table.on("rows", () => seen.push(rows()));
+  sheet.widget("w").enter("times", 0.8);
+  await expect.poll(() => table.cell(row("r1"), "v").get().status).toBe("pending");
+  expect(range()).toEqual([1, expect.any(Number)]);
+  await expect.poll(range).toEqual([0.8, expect.closeTo(2.4)]);
+  // The one passing now came in with its value; no other came, went or moved.
+  expect(seen).toEqual([[[row("r1"), row("r2"), row("r3")], 3, 3]]);
+  release();
+});
+
+it("offers no choice of a value no longer calculated", async () => {
+  const { sheet, release } = await open("ranked");
+  const table = sheet.table("t");
+  const { filter } = table.get().columns.find(({ id }) => id === "choice")!;
+  const choices = () => filter.options().map(({ value }) => value);
+  await expect.poll(choices).toEqual(["1", "2", "3"]);
+  // Used in calculations: the first row's is calculated no more.
+  table.filter("n", { min: 2 });
+  sheet.widget("w").enter("times", 2);
+  await expect.poll(choices).toEqual(["4", "6"]);
+  release();
+});
+
+it("keeps the rows a row made until it is known which it makes now", async () => {
+  const { sheet, observe, release } = await open("growing", null, observed("1", "2"));
+  const table = sheet.table("t");
+  const rows = () => table.get().rows.map(({ key }) => key);
+  const cell = table.cell(row("A", "a2"), "v");
+  await expect.poll(rows).toEqual([row("A"), row("A", "a1"), row("A", "a2")]);
+  await expect.poll(() => valueOf(cell)).toBe(2);
+  const seen: string[][] = [];
+  table.on("rows", () => seen.push(rows()));
+  observe("1");
+  // Its values as any row's: pending, as they were before, with their histories.
+  await expect
+    .poll(() => cell.get())
+    .toMatchObject({ status: "pending", history: true, before: { value: 2 } });
+  const history = sheet.history({ table: "t", row: row("A", "a2"), column: "v" });
+  expect(history.get()).toMatchObject({ at: ["1", "2"], complete: false });
+  await expect.poll(() => valueOf(cell)).toBe(1);
+  expect(seen).toEqual([]);
+  sheet.widget("w").enter("many", 1);
+  await expect.poll(rows).toEqual([row("A"), row("A", "a1")]);
+  expect(seen).toHaveLength(1);
   release();
 });
 

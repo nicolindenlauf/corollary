@@ -432,6 +432,11 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
   (`activity`: loading, calculating). A value reading data that isn't there reads none; one
   reading the rows of a table waits for them, and fails where they couldn't be loaded
   (`unavailable`, its `message` saying why).
+- **Calculated again:** a value whose setting, rows or observation changed is `pending` until it
+  is calculated. Its state then has the one before (`before`: a value, none or a failure), which
+  your page may draw until the next is there, so what it shows changes once. A table sorts and
+  filters its rows by it meanwhile, and keeps those a row made, so each stays where it is until
+  its own value is there.
 - **Opened anew:** `useSheet` opens its sheet anew as what it is opened with changes (e.g. its
   params). Until the new one has opened, the one before stays drawn, so the page doesn't blank;
   its `params` say which it is, for what your page draws beside it. Of another id it is null

@@ -1,23 +1,24 @@
 /**
  * Which widgets the sheet's reads of families of widgets read now (see engine/graph.ts's
- * Chosen), for the arrows (see SheetLinks): those the values choosing them name, as the sheet
- * calculating now has them, worked out again as they arrive. A read whose choice fails or names
- * none reads none: its arrow goes to what chooses it only. While a choice is calculated again it
- * stays as it was, so no arrow comes and goes with every change of the sheet; one never there yet
- * is none.
+ * Chosen), for the arrows (see SheetLinks): those the values choosing them name, as they stand
+ * (see LastValues: a choice being calculated again as it was, so no arrow comes and goes with
+ * every change of the sheet), worked out again as they arrive. A read whose choice fails or names
+ * none reads none: its arrow goes to what chooses it only.
  */
 import { columnTopic, PENDING, type Sheet, type Topic } from "../compute/sheet.ts";
 import { Failed } from "../engine/failed.ts";
 import type { Chosen, FamilyRead, SheetGraph } from "../engine/graph.ts";
 import { ONE_ROW } from "../engine/keys.ts";
 import { type CellOwner, SheetFollower } from "./cell.ts";
+import type { LastValues } from "./last.ts";
 
 const NONE: Chosen = new Map();
 
 /** The widget of a family a value names (see Read's family `nameOf`, `widgetOf`): none where
- * it fails, or names none the family has. */
+ * it isn't there yet, fails, or names none the family has. */
 const namedBy = ({ read }: FamilyRead, value: unknown): string | null => {
-  if (value instanceof Failed || value === null || value === undefined) return null;
+  if (value === PENDING || value instanceof Failed || value === null || value === undefined)
+    return null;
   try {
     const name = read.nameOf(value as never);
     const widget = name === null ? null : read.widgetOf(name);
@@ -29,21 +30,13 @@ const namedBy = ({ read }: FamilyRead, value: unknown): string | null => {
 };
 
 /** Of each family read, the widgets its choosing value names: an entry's, or a column's in any
- * of its rows (in the order the family has them); with those of them chosen before (`last`) until
- * every such value is there. */
-const chosenIn = (sheet: Sheet, families: readonly FamilyRead[], last: Chosen): Chosen =>
+ * of its rows (in the order the family has them). */
+const chosenIn = (sheet: Sheet, families: readonly FamilyRead[], last: LastValues): Chosen =>
   new Map(
     families.map((family) => {
       const { by } = family;
       const rows = "table" in by ? sheet.rowKeys(by.table) : [ONE_ROW];
-      const named = new Set<string | null>();
-      let pending = false;
-      for (const row of rows) {
-        const value = sheet.value(by, row);
-        if (value === PENDING) pending = true;
-        else named.add(namedBy(family, value));
-      }
-      if (pending) for (const widget of last.get(family.key) ?? []) named.add(widget);
+      const named = new Set(rows.map((row) => namedBy(family, last.standing(sheet, by, row))));
       return [family.key, family.read.widgets.filter((widget) => named.has(widget))];
     }),
   );
@@ -79,7 +72,7 @@ export class ChosenHandle extends SheetFollower {
     const version = sheet.versionOf(topicsOf(sheet, this.families));
     const { last } = this;
     if (last !== null && last.sheet === sheet && last.version === version) return last.chosen;
-    const now = chosenIn(sheet, this.families, last?.chosen ?? NONE);
+    const now = chosenIn(sheet, this.families, this.owner.last);
     const text = JSON.stringify([...now]);
     const chosen = last !== null && last.text === text ? last.chosen : now;
     this.last = { sheet, version, text, chosen };

@@ -31,39 +31,38 @@ import { kindOf } from "../engine/kinds.ts";
 import { ofRowData } from "../engine/reads.ts";
 import { showingOf } from "./value.ts";
 
+/** A row's value of a column as its table lists the row by it: as it stands (see LastValues), so
+ * a row whose value is being calculated again stays where it is, passing the filters it passed,
+ * until it is there; PENDING before its first, and where it isn't calculated. */
+export type Standing = (rowKey: string, column: ColumnDef) => unknown;
+
 /** A row's value of a column as filters and sorting compare it (without its detail, see
  * cellValue), or PENDING. */
-const plainValue = (sheet: Sheet, table: string, rowKey: string, column: ColumnDef) => {
-  const found = sheet.value({ table, column: column.id }, rowKey);
+const plainValue = (standing: Standing, rowKey: string, column: ColumnDef) => {
+  const found = standing(rowKey, column);
   // A failed calculation (see Failed) sorts and filters as no value.
   if (found instanceof Failed) return null;
   if (found === PENDING) return found;
   return cellValue(column, found);
 };
 
-/** Whether a row passes a column's filter: a value that isn't calculated yet doesn't hide its
- * row; a failed one filters as no value. */
+/** Whether a row passes a column's filter: a value never calculated yet doesn't hide its row; a
+ * failed one filters as no value. */
 export const rowMatches = (
-  sheet: Sheet,
-  table: string,
+  standing: Standing,
   rowKey: string,
   column: ColumnDef,
   filter: FilterValue,
 ) => {
-  const found = sheet.value({ table, column: column.id }, rowKey);
+  const found = standing(rowKey, column);
   if (found === PENDING) return true;
   return columnMatches(column, found instanceof Failed ? null : found, filter, rowKey);
 };
 
-/** What a row sorts by in a column (see columnSortKey): nothing, sorting it last, while its
- * value isn't calculated yet. */
-export const rowSortKey = (
-  sheet: Sheet,
-  table: string,
-  rowKey: string,
-  column: ColumnDef,
-): SortKey => {
-  const current = plainValue(sheet, table, rowKey, column);
+/** What a row sorts by in a column (see columnSortKey): nothing, sorting it last, before its
+ * value's first. */
+export const rowSortKey = (standing: Standing, rowKey: string, column: ColumnDef): SortKey => {
+  const current = plainValue(standing, rowKey, column);
   return current === PENDING ? null : columnSortKey(column, current);
 };
 
@@ -100,36 +99,41 @@ const facetsOf = (column: FieldColumn, value: unknown): (FilterOption | number)[
   }));
 };
 
-/** A row's value of a column as its filter offers it (see facetsOf); none while it isn't
+/** A row's value of a column as its filter offers it (see facetsOf); none where it was never
  * calculated yet, or has none. What a filter's options and a range's bounds are worked out of
  * (see FilterState). */
-export const facetValues = (sheet: Sheet, table: string, rowKey: string, column: ColumnDef) => {
-  const current = plainValue(sheet, table, rowKey, column);
+export const facetValues = (standing: Standing, rowKey: string, column: ColumnDef) => {
+  const current = plainValue(standing, rowKey, column);
   return current === PENDING ? [] : facetsOf(column, current);
 };
 
-/** A row's value of a column as its filter offers it (see facetValues), of any row: one not
+/** A row's value of a column as its filter offers it (see facetValues), of any row: one never
  * calculated (a filter used in calculations hides it, see Evaluator.excluded) of a column
- * reading only its row's data as that has it (see ofRowData); of any other column none. */
-export const anyFacetValues = (sheet: Sheet, table: string, rowKey: string, column: ColumnDef) => {
-  const current = plainValue(sheet, table, rowKey, column);
+ * reading only its row's data as that (`row`) has it (see ofRowData); of any other column none. */
+export const anyFacetValues = (
+  standing: Standing,
+  rowKey: string,
+  row: unknown,
+  column: ColumnDef,
+) => {
+  const current = plainValue(standing, rowKey, column);
   if (current !== PENDING) return facetsOf(column, current);
-  const taken = ofRowData(column, sheet.row(table, rowKey));
+  const taken = ofRowData(column, row);
   return taken === undefined ? [] : facetsOf(column, cellValue(column, taken));
 };
 
-/** A select filter's value (its code, see comparable) as the column's rows have it, of a
+/** A select filter's value (its code, see comparable) as the column's rows (`rows`) have it, of a
  * structured column's `field` where given: as the first row having it has it; undefined where
- * none has it (e.g. not calculated yet). */
+ * none has it (e.g. never calculated yet). */
 export const optionValue = (
-  sheet: Sheet,
-  table: string,
+  standing: Standing,
+  rows: readonly string[],
   column: ColumnDef,
   field: Field | null,
   code: string,
 ): unknown => {
-  for (const rowKey of sheet.rowKeys(table)) {
-    const current = plainValue(sheet, table, rowKey, column);
+  for (const rowKey of rows) {
+    const current = plainValue(standing, rowKey, column);
     if (current === PENDING || current === null || current === undefined) continue;
     const values = field
       ? itemsOf(column.kind, current).map((item) => field.read(item as never))
@@ -158,11 +162,16 @@ const fieldsBySheet = new WeakMap<Sheet, Map<string, { version: number; value: F
 
 /** The fields of a structured column's filter (a breakdown's: the parts its rows have), with
  * the values of each that is a choice; worked out once per sheet. */
-export const fieldChoices = (sheet: Sheet, table: string, column: ColumnDef): FieldChoice[] =>
+export const fieldChoices = (
+  sheet: Sheet,
+  table: string,
+  standing: Standing,
+  column: ColumnDef,
+): FieldChoice[] =>
   perSheet(fieldsBySheet, sheet, columnKey(table, column.id), () => {
     const values = sheet
       .rowKeys(table)
-      .map((rowKey) => plainValue(sheet, table, rowKey, column))
+      .map((rowKey) => plainValue(standing, rowKey, column))
       .filter((current) => current !== PENDING && current !== null && current !== undefined);
     const items = values.flatMap((value) => itemsOf(column.kind, value));
     return fieldsOf(column, values).map((field) => ({
@@ -217,7 +226,8 @@ const decidedOf = (at: number, length: number): boolean | null =>
 const columnsScanned: Scanned<readonly string[]> = new WeakMap();
 
 /** Whether each column of `columns` shows nothing but "—" in every row listed (`rows`), as far
- * as known (see decidedOf): told from the top (rows are calculated from those on screen on).
+ * as known (see decidedOf; one showing nothing so far may in a row still to come, see
+ * Sheet.rowsKnown): told from the top (rows are calculated from those on screen on).
  * Telling takes each column's values for every listed row, not only those on screen; asked
  * again (as values arrive), it goes on from the first row not known to show nothing. */
 export const emptyColumns = (
@@ -227,13 +237,15 @@ export const emptyColumns = (
   rows: readonly string[],
 ): Map<string, boolean | null> => {
   const known = knownOf(columnsScanned, sheet, rows);
+  const all = sheet.rowsKnown(table);
   return new Map(
     columns.map((column) => {
       const at = scanEmpty(known.get(column.id) ?? 0, rows.length, (index) =>
         showing(sheet, table, rows[index], column),
       );
       known.set(column.id, at);
-      return [column.id, decidedOf(at, rows.length)];
+      const empty = decidedOf(at, rows.length);
+      return [column.id, empty === true && !all ? null : empty];
     }),
   );
 };

@@ -1083,7 +1083,9 @@ export type TableState = {
   count: { listed: number; total: number };
   /** Listed: filtered (with the rows above and under a row passing them, see RowState.context),
    * sorted, nested, those holding a row pinned first (see TableSettings.pinned), without rows
-   * showing nothing (but those with rows shown under them, see SheetSettings.autoHide). */
+   * showing nothing (but those with rows shown under them, see SheetSettings.autoHide). While a
+   * value is being calculated again, it lists its rows by it as it was last (see CellState's
+   * `before`): sorted and filtered so, with the rows it made then. */
   rows: RowState[];
 };
 
@@ -1301,15 +1303,22 @@ export type CellHandle = Handle<CellState, "change"> & {
   retry: () => void;
 };
 
-/** A value as drawn: not calculated yet; calculated, and none (its formula gave none, or a value
- * it reads without `maybe` is none); its value (without its detail, see SlotDef.detail) and its
- * detail, what its renderers draw (see ReadyCell); or why it has none: its own failure, or one of
- * a value it reads (`inherited`, its key `origin`), calculated again on asking where the engine
- * failed on it (`retryable`). Each with its definition and whether it shows its history (a
- * failed one's: what it is calculated from). Implemented: handles/cell.ts, its definition
- * any value's. */
+/** A value as drawn: not calculated yet (or not again: `before`); calculated, and none (its
+ * formula gave none, or a value it reads without `maybe` is none); its value (without its detail,
+ * see SlotDef.detail) and its detail, what its renderers draw (see ReadyCell); or why it has none:
+ * its own failure, or one of a value it reads (`inherited`, its key `origin`), calculated again on
+ * asking where the engine failed on it (`retryable`). Each with its definition and whether it
+ * shows its history (a failed one's: what it is calculated from). Implemented: handles/cell.ts,
+ * its definition any value's. */
 export type CellState<K extends Kind = Kind> = { def: SlotDef } & (
-  | { status: "pending"; history: boolean }
+  | {
+      status: "pending";
+      history: boolean;
+      /** What the page may draw until it is there, so what it shows changes once: the value as it
+       * was last, of the settings, rows and observation as they were then. Null before its first
+       * (a sheet opened anew has cells of its own, see Engine.open). */
+      before: SettledCellState<K> | null;
+    }
   | { status: "ready"; value: Kinds[K]; detail: unknown; history: boolean }
   | { status: "none"; history: boolean }
   | {
@@ -1323,6 +1332,9 @@ export type CellState<K extends Kind = Kind> = { def: SlotDef } & (
       history: boolean;
     }
 );
+
+/** A value as drawn once it is calculated: its value, none, or why it has none (see CellState). */
+export type SettledCellState<K extends Kind = Kind> = Exclude<CellState<K>, { status: "pending" }>;
 
 /** Why a value has none: it took too long (its worker stopped at the time limit), the series'
  * observation it is or the rows of a table it reads couldn't be loaded (the rows' load says why,

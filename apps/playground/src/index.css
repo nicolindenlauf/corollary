@@ -321,6 +321,12 @@ tr.pinned td {
   color: #c5283d;
 }
 
+/* Calculated again: as it was, faded only once it takes long enough to be seen. */
+.again {
+  opacity: 0.45;
+  transition: opacity 0.15s 0.2s;
+}
+
 .value.charted {
   cursor: pointer;
   border-bottom: 1px dotted #9b9aa3;

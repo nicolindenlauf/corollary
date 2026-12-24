@@ -44,11 +44,18 @@ const path = slot(
   formula({ path: maybe(of<string[]>("path")) }, ({ path }) => path ?? []),
 );
 
-const table = (id: string, loaded: Row[], columns: ColumnDef[]): TableDef<Row> => ({
+const table = (id: string, loaded: Row[], columns: ColumnDef[], ms = 0): TableDef<Row> => ({
   id,
   links: true,
   meta: { title: id },
-  rows: { load: async () => loaded, each: (row: Row) => [row] },
+  // There at once, or after a while.
+  rows: {
+    load: async () => {
+      if (ms > 0) await later(ms);
+      return loaded;
+    },
+    each: (row: Row) => [row],
+  },
   ids: "id",
   labels: "id",
   expanded: true,
@@ -296,6 +303,24 @@ const entering = () => {
   });
 };
 
+/** A row loading for a while, one of its columns showing nothing. */
+const late = () =>
+  sheet([
+    table(
+      "t",
+      [{ id: "a", n: 1 }],
+      [
+        n,
+        slot(
+          "none",
+          "float",
+          formula({ none: of<number>("none") }, ({ none }) => none),
+        ),
+      ],
+      150,
+    ),
+  ]);
+
 /** Data given, loaded after a while and failing to load (saying why, or throwing no error), a value
  * reading each. */
 const holding = (): SheetDef => {
@@ -398,6 +423,89 @@ const spaced = () =>
     ),
   ]);
 
+/** Rows of a value of what is entered, slow to calculate: arriving one after the other; and the
+ * same as a choice. */
+const ranked = () =>
+  sheet(
+    [
+      table(
+        "t",
+        [3, 2, 1].map((index) => ({ id: `r${index}`, n: index })),
+        [
+          n,
+          slot(
+            "v",
+            "float",
+            formula(
+              { n: col<number>("n"), times: widget<{ times: number }>("w").get("times") },
+              ({ n, times }) => {
+                busy(60);
+                return n * times;
+              },
+            ),
+          ),
+          slot(
+            "choice",
+            "choice",
+            formula({ v: col<number>("v") }, ({ v }) => String(v)),
+          ),
+        ],
+      ),
+    ],
+    {
+      w: [
+        slot(
+          "times",
+          "float",
+          formula({ times: input(1) }, ({ times }) => times),
+        ),
+      ],
+    },
+  );
+
+/** A row making as many as entered, slowly, each of a value by the observation. */
+const growing = () =>
+  sheet(
+    [
+      table(
+        "t",
+        [{ id: "A", n: 1, makes: true }],
+        [
+          slot(
+            "v",
+            "float",
+            formula({ n: of<number>("n"), at: observation() }, ({ n, at }) => n * Number(at)),
+          ),
+          slot(
+            "makes",
+            "rows",
+            formula(
+              {
+                makes: maybe(of<boolean>("makes")),
+                many: widget<{ many: number }>("w").get("many"),
+              },
+              ({ makes, many }) => {
+                busy(60);
+                return makes
+                  ? Array.from({ length: many }, (_, i) => ({ id: `a${i + 1}`, n: 1 }))
+                  : [];
+              },
+            ),
+          ),
+        ],
+      ),
+    ],
+    {
+      w: [
+        slot(
+          "many",
+          "int",
+          formula({ many: input(2) }, ({ many }) => many),
+        ),
+      ],
+    },
+  );
+
 /** Values other on the second observation: a part split then, an item without its time. */
 const mixed = () =>
   sheet([], {
@@ -481,11 +589,14 @@ const SHEETS: Record<string, (params: never) => SheetDef> = {
   loading,
   crossed,
   entering,
+  late,
   holding,
   given,
   nested,
   dated,
   spaced,
+  ranked,
+  growing,
   mixed,
   showing,
   throwing,

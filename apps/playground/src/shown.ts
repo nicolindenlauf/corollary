@@ -1,11 +1,15 @@
 /**
- * What the playground's items and slots tell the viewer around their values: a value's history
- * opened (see HistoryDialog), how a target relates to the arrows shown, and a formula as a
- * slot's title's tooltip.
+ * What the playground's items and slots tell the viewer of and around their values: a value as it
+ * was while it is calculated again, its history opened (see HistoryDialog), how a target relates
+ * to the arrows shown, and a formula as a slot's title's tooltip.
  */
-import type { Formula, FormulaRef, HistoryTarget } from "@nico.lindenlauf/corollary";
+import type { CellState, Formula, FormulaRef, HistoryTarget } from "@nico.lindenlauf/corollary";
 import type { LinkTold } from "@nico.lindenlauf/corollary/react";
 import { createContext } from "react";
+
+/** A cell's state as drawn: while it is calculated again, the one before. */
+export const drawnOf = (state: CellState): CellState =>
+  state.status === "pending" && state.before !== null ? state.before : state;
 
 /** Opens a value's history (see HistoryDialog). */
 export const OpenHistory = createContext<(target: HistoryTarget) => void>(() => {});

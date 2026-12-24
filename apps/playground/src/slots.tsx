@@ -15,10 +15,11 @@ import type {
 } from "@nico.lindenlauf/corollary";
 import { flexRender, useHandle, useLinkHolds, type Target } from "@nico.lindenlauf/corollary/react";
 import { useContext, useMemo } from "react";
-import { OpenHistory, toldClass } from "./shown.ts";
+import { drawnOf, OpenHistory, toldClass } from "./shown.ts";
 
 /** A value as calculated: its template draws it once it is (with its detail, where it has
- * one); a click opens its history, where it has one. */
+ * one), and goes on, faded, while it is calculated again; a click opens its history, where it
+ * has one. */
 export const Value = ({
   cell,
   templates,
@@ -28,13 +29,15 @@ export const Value = ({
   templates: SlotTemplates;
   history: HistoryTarget;
 }) => {
-  const state = useHandle(cell);
+  const now = useHandle(cell);
+  const state = drawnOf(now);
+  const again = state === now ? "" : " again";
   const open = useContext(OpenHistory);
   if (state.status === "pending") return <span className="pending">…</span>;
-  if (state.status === "none") return <span className="none">—</span>;
+  if (state.status === "none") return <span className={`none${again}`}>—</span>;
   if (state.status === "failed")
     return (
-      <span className="failed" title={`${state.reason} (of ${state.origin})`}>
+      <span className={`failed${again}`} title={`${state.reason} (of ${state.origin})`}>
         ⚠ {state.message ?? state.reason}
         {state.retryable && (
           <button type="button" onClick={cell.retry}>
@@ -46,7 +49,7 @@ export const Value = ({
   const charted = state.history && templates.history !== null;
   return (
     <span
-      className={charted ? "value charted" : "value"}
+      className={`value${charted ? " charted" : ""}${again}`}
       onClick={charted ? () => open(history) : undefined}
       title={charted ? "Its history" : undefined}
     >

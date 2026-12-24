@@ -229,6 +229,28 @@ it("stays drawn as the shop opens over more days, its days following", async () 
   expect(document.querySelector("table")).toBe(table);
 });
 
+it("goes on drawing its values while they are calculated again, for another day", async () => {
+  const screen = await render(<App />);
+  const apple = screen.getByRole("row").filter({ hasText: "Apple" });
+  await expect.element(apple.getByTitle("Its history").first()).toBeVisible();
+  await expect.poll(() => document.querySelector(".pending")).toBeNull();
+  const drawn = apple.element();
+  const was = drawn.textContent;
+  let went = 0;
+  let faded = 0;
+  const watched = new MutationObserver(() => {
+    went += drawn.querySelectorAll(".pending").length;
+    faded += drawn.querySelectorAll(".again").length;
+  });
+  watched.observe(drawn, { subtree: true, childList: true, attributes: true });
+  await userEvent.fill(screen.getByRole("slider", { name: "Day" }), "5");
+  await expect.poll(() => drawn.textContent).not.toBe(was);
+  await expect.poll(() => drawn.querySelector(".again")).toBeNull();
+  watched.disconnect();
+  expect(went).toBe(0);
+  expect(faded).toBeGreaterThan(0);
+});
+
 it("tells what its sheet couldn't load", async () => {
   const { opened } = sheetOf("shop", SETUPS.shop.params).data as Record<string, Loader<unknown>>;
   const load = vi.spyOn(opened, "load").mockRejectedValue(new Error("Offline"));

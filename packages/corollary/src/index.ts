@@ -152,7 +152,7 @@ export type { FieldChoice, FilterOption } from "./api.ts";
 export type { WidgetHandle, WidgetState, EntryState } from "./api.ts";
 export type { EditorState } from "./api.ts";
 export type { SlotState } from "./api.ts";
-export type { CellHandle, CellState, ReadyCell } from "./api.ts";
+export type { CellHandle, CellState, ReadyCell, SettledCellState } from "./api.ts";
 export type { ItemTemplates, KindTemplates, SlotTemplates, Template, Templates } from "./api.ts";
 export type { HistoryHandle, HistorySeries, HistoryState, HistoryTarget } from "./api.ts";
 export type { FailureReason } from "./api.ts";

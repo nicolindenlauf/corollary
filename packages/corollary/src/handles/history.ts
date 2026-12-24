@@ -6,6 +6,7 @@
  */
 import type {
   Breakdown,
+  CellHandle,
   ChartVariant,
   Field,
   HistoryHandle,
@@ -29,7 +30,7 @@ import { ONE_ROW } from "../engine/keys.ts";
 
 import { PENDING, type Sheet, type ShownHistory } from "../compute/sheet.ts";
 
-import { type CellOwner, cellStateOf, SheetFollower } from "./cell.ts";
+import { type CellOwner, SheetFollower } from "./cell.ts";
 
 /** The fields telling a list's items apart (see Field's role: `key`, `groups`), in
  * order: what a list's line is drawn for (see HistorySeries.item). */
@@ -39,17 +40,13 @@ export const itemKeys = (def: SlotDef): Field[] =>
 const numberOrNull = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
-/** Where a history's values are in a sheet (see Sheet.shownHistory). */
-type Source = {
-  history: (sheet: Sheet, chart: object) => ShownHistory;
-  current: (sheet: Sheet) => unknown;
-  shows: (sheet: Sheet) => boolean;
-};
-
 export class HistoryHandleImpl extends SheetFollower implements HistoryHandle {
   private readonly def: SlotDef;
   private readonly chart: ChartVariant;
-  private readonly source: Source;
+  /** The value's own handle: its current state is this one's. */
+  private readonly cell: CellHandle;
+  /** Its values in a sheet (see Sheet.shownHistory). */
+  private readonly shown: (sheet: Sheet) => ShownHistory;
   private stopValues: (() => void) | null = null;
   /** The sheet calculating its observations for it now (see Sheet.charting). */
   private charted: Sheet | null = null;
@@ -57,19 +54,16 @@ export class HistoryHandleImpl extends SheetFollower implements HistoryHandle {
    * stay the same. */
   private last: { sheet: Sheet; version: number; state: HistoryState } | null = null;
 
-  constructor(owner: CellOwner, graph: SheetGraph, at: HistoryTarget) {
+  constructor(owner: CellOwner, graph: SheetGraph, at: HistoryTarget, cell: CellHandle) {
     super(owner);
+    this.cell = cell;
     // A widget's entry is its one row's (see ONE_ROW).
     const [place, row] =
       "widget" in at
         ? [{ widget: at.widget, entry: at.entry }, ONE_ROW]
         : [{ table: at.table, column: at.column }, at.row];
     this.def = graph.defOf(place);
-    this.source = {
-      history: (sheet, chart) => sheet.shownHistory(place, row, chart),
-      current: (sheet) => sheet.value(place, row),
-      shows: (sheet) => sheet.showsHistory(place, row),
-    };
+    this.shown = (sheet) => sheet.shownHistory(place, row, this);
     const chart = kindOf(this.def.kind).chart;
     if (chart === null) throw new Error(`${this.def.id} has no history to chart`);
     this.chart = chart;
@@ -91,10 +85,8 @@ export class HistoryHandleImpl extends SheetFollower implements HistoryHandle {
 
   private stateOf(sheet: Sheet): HistoryState {
     const { def } = this;
-    const { observations, complete } = this.source.history(sheet, this);
-    const raw = this.source.current(sheet);
-    const current = cellStateOf(def, raw, this.source.shows(sheet));
-    const common = { def, current, currentAt: sheet.current, complete };
+    const { observations, complete } = this.shown(sheet);
+    const common = { def, current: this.cell.get(), currentAt: sheet.current, complete };
     if (this.chart === "own")
       return {
         ...common,

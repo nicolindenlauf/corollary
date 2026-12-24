@@ -3,18 +3,20 @@
  * calculating now has it. Kept for as long as its table or widget is (see CellOwner), it
  * follows the sheet that table or widget follows, and hears its own value only.
  */
-import type { CellHandle, CellState, SlotDef } from "../api.ts";
+import type { CellHandle, CellState, SettledCellState, SlotDef } from "../api.ts";
 import { Failed } from "../engine/failed.ts";
 import { cellValue } from "../engine/filters.ts";
+import type { ValuePlace } from "../engine/graph.ts";
 import { tellAll } from "../engine/listeners.ts";
-
-import { PENDING, type Sheet, type Topic } from "../compute/sheet.ts";
+import { PENDING, type Sheet } from "../compute/sheet.ts";
+import type { LastValues } from "./last.ts";
 
 /** What a cell follows: the sheet its table or widget follows now (none while detached), and
- * when that changes. */
+ * when that changes; and what values were last, of the sheets before. */
 export type CellOwner = {
   sheet: () => Sheet | null;
   onSheet: (listener: () => void) => () => void;
+  last: LastValues;
 };
 
 /** A handle following the sheet its owner follows (a cell's, a history's) while it is
@@ -60,37 +62,12 @@ export abstract class SheetFollower {
   }
 }
 
-/** Where a cell's value is in a sheet: as it reads it, the topic it arrives under, and whether
- * it shows its history. */
-type CellSource = {
-  def: SlotDef;
-  value: (sheet: Sheet) => unknown;
-  topic: (sheet: Sheet) => Topic;
-  history: (sheet: Sheet) => boolean;
-};
+/** Which value a cell is: a slot's (`def`, at `place`) of a row (a widget's entry's, of its one
+ * row, see ONE_ROW). */
+type CellOf = { def: SlotDef; place: ValuePlace; row: string };
 
-/** A pending value's states, and a value's calculated as none, by its definition and whether
- * it shows its history: the same objects each time. */
-const plainStates = {
-  pending: new WeakMap<SlotDef, [CellState, CellState]>(),
-  none: new WeakMap<SlotDef, [CellState, CellState]>(),
-};
-const plainOf = (status: "pending" | "none", def: SlotDef, history: boolean): CellState => {
-  let states = plainStates[status].get(def);
-  if (states === undefined) {
-    states = [
-      { def, status, history: false },
-      { def, status, history: true },
-    ];
-    plainStates[status].set(def, states);
-  }
-  return states[history ? 1 : 0];
-};
-
-/** A value as drawn (see CellState), from the sheet's: as it holds it (`raw`, see Sheet.value),
- * and whether it shows its history. */
-export const cellStateOf = (def: SlotDef, raw: unknown, history: boolean): CellState => {
-  if (raw === PENDING) return plainOf("pending", def, history);
+/** A value there as drawn (see SettledCellState), as its sheet has it (`raw`, see Sheet.value). */
+const settledOf = (def: SlotDef, raw: unknown, history: boolean): SettledCellState => {
   if (raw instanceof Failed)
     return {
       def,
@@ -103,7 +80,7 @@ export const cellStateOf = (def: SlotDef, raw: unknown, history: boolean): CellS
       history,
     };
   const value = cellValue(def, raw);
-  if (value === null || value === undefined) return plainOf("none", def, history);
+  if (value === null || value === undefined) return { def, status: "none", history };
   return {
     def,
     status: "ready",
@@ -114,27 +91,43 @@ export const cellStateOf = (def: SlotDef, raw: unknown, history: boolean): CellS
 };
 
 export class CellHandleImpl extends SheetFollower implements CellHandle {
-  private readonly source: CellSource;
+  private readonly of: CellOf;
   private stopTopic: (() => void) | null = null;
-  /** Its state as last worked out, and what of: the same object while that stays the same. */
-  private last: { sheet: Sheet; raw: unknown; history: boolean; state: CellState } | null = null;
+  /** Its state as last worked out, and what of: its value as it stands (see LastValues) as drawn
+   * (`settled`: null before its first), and whether it shows its history; the same objects while
+   * these stay the same, whichever sheet they are of. */
+  private last: {
+    standing: unknown;
+    history: boolean;
+    settled: SettledCellState | null;
+    state: CellState;
+  } | null = null;
 
-  constructor(owner: CellOwner, source: CellSource) {
+  constructor(owner: CellOwner, of: CellOf) {
     super(owner);
-    this.source = source;
+    this.of = of;
   }
 
   readonly get = (): CellState => {
     const sheet = this.owner.sheet();
-    // Between sheets (one let go, the next not followed yet): as it was.
-    if (sheet === null) return this.last?.state ?? plainOf("pending", this.source.def, false);
-    const raw = this.source.value(sheet);
-    const history = this.source.history(sheet);
     const { last } = this;
-    if (last !== null && last.sheet === sheet && last.raw === raw && last.history === history)
-      return last.state;
-    const state = cellStateOf(this.source.def, raw, history);
-    this.last = { sheet, raw, history, state };
+    const { def, place, row } = this.of;
+    // Between sheets (one let go, the next not followed yet): as it was.
+    if (sheet === null && last !== null) return last.state;
+    const pending = sheet === null || sheet.value(place, row) === PENDING;
+    const history = sheet !== null && sheet.showsHistory(place, row);
+    const standing = this.owner.last.standing(sheet, place, row);
+    // NaN is itself too: a state new each time it is read would be drawn without end.
+    const same = last !== null && Object.is(last.standing, standing) && last.history === history;
+    if (same && (last.state.status === "pending") === pending) return last.state;
+    const settled = same
+      ? last.settled
+      : standing === PENDING
+        ? null
+        : settledOf(def, standing, history);
+    const state: CellState =
+      pending || settled === null ? { def, status: "pending", history, before: settled } : settled;
+    this.last = { standing, history, settled, state };
     return state;
   };
 
@@ -143,8 +136,9 @@ export class CellHandleImpl extends SheetFollower implements CellHandle {
   protected follow() {
     this.unfollow();
     const sheet = this.owner.sheet();
+    const { place, row } = this.of;
     this.stopTopic =
-      sheet === null ? null : sheet.subscribeTo([this.source.topic(sheet)], () => this.tell());
+      sheet === null ? null : sheet.subscribeTo([sheet.cellTopic(place, row)], () => this.tell());
   }
 
   protected unfollow() {

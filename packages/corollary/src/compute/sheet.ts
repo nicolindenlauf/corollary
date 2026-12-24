@@ -265,6 +265,10 @@ type SheetInput = {
   rows: ReadonlyMap<string, RowTree>;
   /** Tables whose rows have loaded: what reads the rows of others waits, or fails (see `waits`). */
   complete: ReadonlySet<string>;
+  /** The rows of each table with a rows column as the page listed them last (see
+   * Sheet.listings): those a row made stay until what it makes now is there (see
+   * Sheet.listed). */
+  before: ReadonlyMap<string, Listed>;
   /** Makes the sheet anew, in a new session (see Sheet.retry): its host's. */
   renew: () => void;
 };
@@ -308,16 +312,30 @@ type Used = {
   priority: number;
 };
 
-/** A table's rows in their tree, those its rows column made among them as far as known (see
- * Sheet.full): the tree each made row is in (its maker's, see Trees), the rows made in each
- * tree, those each row made, and by tree the rows whose rows column isn't there yet (more may be
- * made); grown as their rows columns arrive (a value never changes once there, see `grow`). */
-type Full = {
-  tree: RowTree;
+/** A table's rows in their tree, with those its rows column made, and which each row made. */
+type Listed = { tree: RowTree; byMaker: Map<string, string[]> };
+
+/** A table's rows, those its rows column made among them as far as known (see Sheet.full): the
+ * tree each made row is in (its maker's, see Trees), the rows made in each tree, and by tree the
+ * rows whose rows column isn't there yet (more may be made); grown as their rows columns arrive
+ * (a value never changes once there, see `grow`). */
+type Full = Listed & {
   made: Map<string, string>;
   byRoot: Map<string, string[]>;
-  byMaker: Map<string, string[]>;
   waiting: Map<string, string[]>;
+};
+
+/** Adds the rows a row makes to a table's, under it (see RowTree.add): their keys; none where
+ * they can't be added (the workers fail on them, see Evaluator.make). */
+const addMade = ({ tree, byMaker }: Listed, maker: string, rows: readonly unknown[]): string[] => {
+  let keys: string[];
+  try {
+    keys = tree.add(rows, maker);
+  } catch {
+    return [];
+  }
+  if (keys.length > 0) byMaker.set(maker, keys);
+  return keys;
 };
 
 export class Sheet {
@@ -827,7 +845,8 @@ export class Sheet {
     const from = before?.log === data.log ? used.read : 0;
     used.read = data.log.length;
     const { target } = used.item;
-    const topics: Topic[] = [];
+    // Complete, what it lacks isn't to come any more (see `awaits`).
+    const topics: Topic[] = data.complete ? [ALL] : [];
     const rows = new Set<string>();
     for (const id of data.log.slice(from)) {
       if (target.kind === "values") {
@@ -1589,10 +1608,10 @@ export class Sheet {
 
   private dataDates: readonly string[] | null | undefined;
 
-  /** A table's rows: those loaded, then those its rows column makes as far as known (see
-   * `full`), each row's in the order of the rows making them, whichever was there first. */
+  /** A table's rows (see `listed`): those loaded, then those its rows column makes, each row's
+   * in the order of the rows making them, whichever was there first. */
   rowKeys(table: string) {
-    const { byMaker } = this.full(table);
+    const { byMaker } = this.listed(table);
     const keys = [...this.loaded(table).keys()];
     // Those made may make some in turn: they are gone through too.
     if (byMaker.size > 0)
@@ -1613,8 +1632,8 @@ export class Sheet {
     return tree;
   }
 
-  /** Each table's rows with those its rows column made (see `full`), and how often any were
-   * added. */
+  /** Each table's rows with those its rows column made (see `full`), and how often those listed
+   * (see `listed`) changed. */
   private readonly fulls = new Map<string, Full>();
   private grown = 0;
 
@@ -1638,28 +1657,26 @@ export class Sheet {
   }
 
   /** Adds the rows made in a tree since (see Full): of each row waiting for its rows column's
-   * value, loaded or made, as the page shows it, its rows under it (see RowTree.add; those it
-   * can't add, the workers fail on, see Evaluator.make). Of the values as they are there, told
-   * yet or not (see `bump`): what a calculation gathers is of every row (see `gather`). */
+   * value, loaded or made, as the page shows it, its rows under it (see addMade). Of the values
+   * as they are there, told yet or not (see `bump`): what a calculation gathers is of every row
+   * (see `gather`). */
   private grow(table: string, root: string) {
-    const { tree, made, byRoot, byMaker, waiting } = this.full(table);
+    const full = this.full(table);
+    const { made, byRoot, waiting } = full;
     const makers = waiting.get(root);
     if (makers === undefined) return;
     const { id: making } = this.graph.rowsColumnOf(table)!;
+    const before = this.input.before.get(table);
     const still: string[] = [];
     const visit = (maker: string) => {
       const value = this.valueIn(table, root, maker, making, this.current);
-      if (value === PENDING) still.push(maker);
-      if (!Array.isArray(value)) return;
-      let keys: string[];
-      try {
-        keys = tree.add(value, maker);
-      } catch {
+      if (value === PENDING) {
+        still.push(maker);
         return;
       }
+      const keys = Array.isArray(value) ? addMade(full, maker, value) : [];
+      if (keys.length > 0 || before?.byMaker.has(maker)) this.grown++;
       if (keys.length === 0) return;
-      this.grown++;
-      byMaker.set(maker, keys);
       byRoot.set(root, [...(byRoot.get(root) ?? []), ...keys]);
       for (const key of keys) {
         made.set(key, root);
@@ -1681,9 +1698,53 @@ export class Sheet {
     return !this.full(table).waiting.has(root);
   }
 
-  /** A table's rows in their tree, those its rows column made as far as known (see `full`). */
+  /** Whether every row a table's rows column makes is known (see `full`). */
+  private madeKnownOf(table: string): boolean {
+    return this.graph.rowsColumnOf(table) === null || this.full(table).waiting.size === 0;
+  }
+
+  /** Whether every row of a table is known: those it loads, and those its rows column makes. */
+  rowsKnown(table: string): boolean {
+    return this.input.complete.has(table) && this.madeKnownOf(table);
+  }
+
+  /** A table's rows as the page lists them: those known (see `full`), and until the rows column
+   * of one is there, those it made last (see SheetInput.before). Only listed so: what calculates
+   * reads the rows known, and waits for the others (see `madeKnownIn`). */
+  private listed(table: string): Listed {
+    const full = this.full(table);
+    const before = this.input.before.get(table);
+    if (before === undefined || full.waiting.size === 0) return full;
+    let kept = this.kept.get(table);
+    if (kept?.grown !== this.grown) {
+      const listed = { tree: full.tree.copy(), byMaker: new Map(full.byMaker) };
+      const stay = (maker: string) => {
+        const rows = before.byMaker.get(maker)?.map((key) => before.tree.get(key)) ?? [];
+        addMade(listed, maker, rows).forEach(stay);
+      };
+      for (const makers of full.waiting.values()) makers.forEach(stay);
+      this.kept.set(table, (kept = { grown: this.grown, listed }));
+    }
+    return kept.listed;
+  }
+
+  /** Each table's rows as last listed with rows made before (see `listed`), as of the rows known
+   * then. */
+  private readonly kept = new Map<string, { grown: number; listed: Listed }>();
+
+  /** The rows of each table with a rows column as the page lists them (see `listed`): what the
+   * sheet after it goes on from (see SheetInput.before). */
+  listings(): ReadonlyMap<string, Listed> {
+    return new Map(
+      this.graph.spec.tables.flatMap(({ id }) =>
+        this.graph.rowsColumnOf(id) === null ? [] : [[id, this.listed(id)] as const],
+      ),
+    );
+  }
+
+  /** A table's rows in their tree (see `listed`). */
   tree(table: string): RowTree {
-    return this.full(table).tree;
+    return this.listed(table).tree;
   }
 
   /** The tree a row is in (see Trees): a made row's maker's (see `full`). */
@@ -1771,6 +1832,18 @@ export class Sheet {
    * one as its code, see shownOf); PENDING until calculated. */
   value(place: ValuePlace, rowKey: string): unknown {
     return this.valueOf(place, rowKey, this.current, null);
+  }
+
+  /** Whether a slot's value of a row that isn't there (see `value`) is still to come: of a row
+   * the filters used in calculations hide, most are never calculated (see protocol.ts's
+   * Target). */
+  awaits(place: ValuePlace, rowKey: string): boolean {
+    if (!("table" in place) || this.waits(slotKey(place))) return true;
+    const root = this.rootOf(place.table, rowKey);
+    return (
+      root === undefined ||
+      this.dataOf(this.treeItem(place.table, root, this.current))?.complete !== true
+    );
   }
 
   /** A slot's value of a row at an observation as the page shows it (see `value`), read by a
@@ -1865,10 +1938,7 @@ export class Sheet {
   /** Whether every row the tables' rows columns make is known (see `full`): until then, a
    * value's change dates may lack those of rows not made yet. */
   private madeKnown(): boolean {
-    return this.graph.spec.tables.every(
-      (table) =>
-        this.graph.rowsColumnOf(table.id) === null || this.full(table.id).waiting.size === 0,
-    );
+    return this.graph.spec.tables.every((table) => this.madeKnownOf(table.id));
   }
 
   /** Whether a slot's value of a row shows its history: its slot charts one (see

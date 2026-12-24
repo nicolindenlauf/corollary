@@ -16,12 +16,14 @@ import type {
 } from "../api.ts";
 import type { Sheet } from "../compute/sheet.ts";
 import type { ItemSockets } from "../data/sockets.ts";
+import type { ValuePlace } from "../engine/graph.ts";
 import { type Arranged, arrange } from "../engine/positions.ts";
 import { positionsOf } from "../engine/settings.ts";
 import type { ItemGroups } from "../engine/spec.ts";
 
-import type { CellOwner } from "./cell.ts";
+import { CellHandleImpl, type CellOwner } from "./cell.ts";
 import { Emitter } from "./handle.ts";
+import type { LastValues } from "./last.ts";
 
 /** No slots (or rows): one list for all, so states keeping it stay the same. */
 export const NONE: string[] = [];
@@ -133,14 +135,40 @@ export abstract class ItemHandleImpl<
   /** Told when the sheet it follows changes: its cells follow it. */
   private readonly sheets = new Emitter<"sheet">();
   /** What its cells follow (see CellOwner). */
-  protected readonly owner: CellOwner = {
-    sheet: () => this.sheet,
-    onSheet: (listener: () => void) => this.sheets.on("sheet", listener),
-  };
+  protected readonly owner: CellOwner;
 
-  constructor(source: SettingsSource, sockets: K) {
+  /** Where the values of one of its slots are. */
+  private readonly placeOf: (slot: string) => ValuePlace;
+  /** Its cells (see CellHandleImpl), by row (a widget's: its one, see ONE_ROW) and slot: each kept
+   * as long as it is. */
+  private readonly cells = new Map<string, Map<string, CellHandleImpl>>();
+
+  constructor(
+    source: SettingsSource,
+    sockets: K,
+    last: LastValues,
+    placeOf: (slot: string) => ValuePlace,
+  ) {
     this.source = source;
     this.sockets = sockets;
+    this.placeOf = placeOf;
+    this.owner = {
+      sheet: () => this.sheet,
+      onSheet: (listener) => this.sheets.on("sheet", listener),
+      last,
+    };
+  }
+
+  /** A row's cell of a slot, made once. */
+  protected cellAt(row: string, def: SlotDef): CellHandleImpl {
+    let ofRow = this.cells.get(row);
+    if (ofRow === undefined) this.cells.set(row, (ofRow = new Map()));
+    let cell = ofRow.get(def.id);
+    if (cell === undefined) {
+      cell = new CellHandleImpl(this.owner, { def, place: this.placeOf(def.id), row });
+      ofRow.set(def.id, cell);
+    }
+    return cell;
   }
 
   abstract readonly get: () => S;
