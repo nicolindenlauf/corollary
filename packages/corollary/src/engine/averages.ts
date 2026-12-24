@@ -114,8 +114,9 @@ const averageByKind = (slot: AveragedSlot, values: unknown[]): unknown => {
   }
 };
 
-/** Breakdowns averaged part by part (a split part split by split): a part missing from an
- * observation counts as none there, and one without any value as none at all. */
+/** Breakdowns averaged part by part (a part split wherever it is there, split by split; else its
+ * number): a part missing from an observation counts as none there, and one without any value as
+ * none at all. */
 const averagedParts = (slot: AveragedSlot, values: (Breakdown | null)[]): Breakdown => {
   const count = values.length;
   const each = (name: string) => values.map((value) => value?.parts[name]);
@@ -123,10 +124,9 @@ const averagedParts = (slot: AveragedSlot, values: (Breakdown | null)[]): Breakd
   const parts: Partial<Record<string, Part>> = {};
   for (const name of names) {
     const all = each(name);
-    const split = all.some((part) => part !== undefined && typeof part !== "number");
-    if (!split) {
+    if (all.some((part) => typeof part === "number")) {
       parts[name] =
-        all.reduce<number>((sum, part) => sum + (typeof part === "number" ? part : 0), 0) / count;
+        values.reduce<number>((sum, value) => sum + (value?.numbers[name] ?? 0), 0) / count;
       continue;
     }
     const keys = [
@@ -185,11 +185,15 @@ const averagedItems = (slot: AveragedSlot, values: (Record<string, unknown>[] | 
     }
   return [...alike.values()].map((items) => {
     const averaged: Record<string, unknown> = { ...items[0] };
-    for (const [name, value] of Object.entries(items[0])) {
+    for (const name of new Set(items.flatMap((item) => Object.keys(item)))) {
       const role = byId.get(name)?.role;
-      if (typeof value !== "number" || role === "key" || role === "groups" || role === "ratio")
-        continue;
-      const numbers = items.map((item) => item[name]).filter(isNumber);
+      // Also one the newest has none of.
+      const had = items
+        .map((item) => item[name])
+        .filter((value) => value !== null && value !== undefined);
+      if (had.length === 0 || had.some((value) => typeof value !== "number")) continue;
+      if (role === "key" || role === "groups" || role === "ratio") continue;
+      const numbers = had.filter(isNumber);
       averaged[name] =
         role === "summed"
           ? numbers.reduce((sum, number) => sum + number, 0) / values.length

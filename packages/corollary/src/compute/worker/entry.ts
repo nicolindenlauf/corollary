@@ -117,8 +117,7 @@ const open = async (data: SessionData): Promise<Session> => {
       for (const row of ofTable.values()) {
         const { observations, newestVersion } = seriesOf(read, row);
         const newest = observations.at(-1);
-        const held = newest && inMemory.get(newest.key);
-        if (held && held.version !== newestVersion) inMemory.delete(newest.key);
+        if (newest) inMemory.outdate(newest.key, newestVersion);
       }
   const evaluator = new Evaluator({
     graph,
@@ -367,10 +366,7 @@ const values = (session: Session, task: Task, target: ValuesTarget, needs: Needs
 const load = async (item: number, needs: Needs) => {
   const wanted = [...new Map(needs.observations.map((one) => [one.key, one])).values()];
   if (loader === null) throw new Error("A series read without a loader (see WorkerConfig.series)");
-  started().observations.pin(
-    item,
-    wanted.map(({ key }) => key),
-  );
+  started().observations.pin(item, wanted);
   await loader.load(wanted);
 };
 

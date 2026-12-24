@@ -569,11 +569,13 @@ export class Evaluator {
     const series = seriesOf(read, this.row(table, rowKey));
     const observation = this.input.order.asOf(series.observations, at);
     if (observation === null) return null;
-    const found = this.input.observations.get(observation.key);
+    const { observations } = this.input;
+    const wanted = this.wanted(series, observation.key);
+    const found = observations.get(wanted);
     if (found !== undefined) return found.value;
-    if (!this.input.observations.isUnavailable(observation.key)) {
+    if (!observations.isUnavailable(wanted)) {
       const needs = new Needs();
-      needs.observations.push(this.wanted(series, observation.key));
+      needs.observations.push(wanted);
       throw needs;
     }
     throw new Failed("unavailable", cellOrigin(table, column, rowKey));

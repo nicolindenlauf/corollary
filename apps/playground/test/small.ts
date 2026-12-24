@@ -8,9 +8,11 @@ import {
   observation,
   parent,
   rows,
+  series,
   type ColumnDef,
   type EntryDef,
   type Kind,
+  type Series,
   type SharedConfig,
   type SheetDef,
   type TableDef,
@@ -184,10 +186,48 @@ const under = () =>
     ),
   ]);
 
+/** A row of a series, its value how often it was loaded (see small.worker.ts). */
+const loading = (of: Series) =>
+  sheet([
+    table(
+      "t",
+      [{ id: "r", series: of }],
+      [
+        slot(
+          "v",
+          "float",
+          formula({ v: series<Row, number>(source, (row) => row.series as Series) }, ({ v }) => v),
+        ),
+      ],
+    ),
+  ]);
+
+/** Values other on the second observation: a part split then, an item without its time. */
+const mixed = () =>
+  sheet([], {
+    w: [
+      slot("parts", "breakdown", {
+        ...formula({ at: observation() }, ({ at }) => ({ p: at === "1" ? 10 : { x: 20 } })),
+        partSummary: "sum",
+      }),
+      slot("items", "list", {
+        ...formula({ at: observation() }, ({ at }) => [
+          { id: "a", ...(at === "1" ? { ms: 4 } : {}) },
+        ]),
+        fields: [
+          { id: "id", kind: "text", role: "key", read: (item: Row) => item.id },
+          { id: "ms", kind: "float", read: (item: Row) => item.ms },
+        ],
+      }),
+    ],
+  });
+
 const SHEETS: Record<string, (params: never) => SheetDef> = {
   making,
   adding,
   under,
+  loading,
+  mixed,
 };
 
 export const smallSheet = (id: string, params: unknown) => SHEETS[id](params as never);

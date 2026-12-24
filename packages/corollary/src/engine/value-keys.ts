@@ -291,17 +291,22 @@ export class ValueKeys {
     return averageOf(this.of.graph, this.of.settings, key);
   }
 
+  /** Whether calculations read the average (see calcVariant) of one of a value's sources: of the
+   * value itself, only where it reads itself (see readsItself). */
+  private readsAverage(key: string, slot: string): boolean {
+    const { graph, settings } = this.of;
+    return (
+      calcVariant(graph, settings, slot) === "average" && (slot !== key || this.readsItself(key))
+    );
+  }
+
   /** Whether a value reads after the observation it is evaluated at: what it is calculated
    * from (see readsBack) reads an average used in calculations taking observations after it. */
   private readsAhead(key: string): boolean {
     let found = this.aheadReaders.get(key);
     if (found === undefined) {
-      const { graph, settings } = this.of;
       found = this.sources(key).some(
-        (slot) =>
-          slot !== key &&
-          calcVariant(graph, settings, slot) === "average" &&
-          this.window(slot).future > 0,
+        (slot) => this.readsAverage(key, slot) && this.window(slot).future > 0,
       );
       this.aheadReaders.set(key, found);
     }
@@ -314,10 +319,10 @@ export class ValueKeys {
   private readsBack(key: string): boolean {
     let found = this.backReaders.get(key);
     if (found === undefined) {
-      const { graph, settings } = this.of;
+      const { graph } = this.of;
       found = this.sources(key).some(
         (slot) =>
-          (slot !== key && calcVariant(graph, settings, slot) === "average") ||
+          this.readsAverage(key, slot) ||
           graph.slotReads(slot).some(({ spec }) => "overTime" in spec && spec.overTime),
       );
       this.backReaders.set(key, found);
@@ -343,10 +348,12 @@ export class ValueKeys {
 
   private readonly visits = new Map<string, { keys: Set<string>; tables: Set<string> }>();
 
-  /** Whether a value is calculated from itself (over time, or through a table's rows it reads,
-   * see `visited`): what it reads, or what that is calculated from, reads it. */
+  /** Whether a value is calculated from itself (of the rows above or below its own, over time, or
+   * through a table's rows it reads, see `visited`): it reads itself, or what it reads, or what
+   * that is calculated from, reads it. */
   private readsItself(key: string): boolean {
     const { graph } = this.of;
+    if (graph.slotReads(key).some(({ column }) => column === key)) return true;
     const read = [
       ...graph.depsOf(key),
       ...graph
@@ -401,11 +408,11 @@ export class ValueKeys {
       const { graph, settings } = this.of;
       const { keys, tables } = this.visited(key);
       const sorted = [...keys].sort();
-      const { filters, average, averageCalc } = settings;
+      const { filters, average } = settings;
       const relevant = sorted.map((slot) => {
         const node = graph.node(slot);
         const filtering = node.type === "column" && tables.has(node.table);
-        const averaging = (averageCalc[slot] ?? false) && (slot !== key || this.readsItself(key));
+        const averaging = this.readsAverage(key, slot);
         return [
           slot,
           filtering ? (filters[slot] ?? null) : null,

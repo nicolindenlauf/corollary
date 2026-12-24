@@ -2,7 +2,7 @@
  * What the playground's sheets have none of, each in a small sheet of its own (see small.ts):
  * rows made slowly, filters cleared, series read again, what an app declares wrong or oddly.
  */
-import { createEngine, type Observations } from "@nico.lindenlauf/corollary";
+import { createEngine, type Observations, type Series } from "@nico.lindenlauf/corollary";
 import { afterAll, expect, it } from "vitest";
 import { PAGE_CONFIG } from "../src/engine.tsx";
 import { SMALL, smallSheet } from "./small.ts";
@@ -63,6 +63,22 @@ it("calculates the rows a filter used in calculations left out, once it is clear
   release();
 });
 
+it("reads its own average, of a row above, where calculations are to use it", async () => {
+  const { sheet, release } = await open("under", null, observed("1", "2"));
+  const table = sheet.table("t");
+  const below = () => valueOf(table.cell(row("p", "c"), "v"));
+  // 20 and its parent's 20; the day before, 10 and 10.
+  await expect.poll(below).toBe(40);
+  table.average("v", { past: 1, future: 0 });
+  await expect.poll(below).toBe(30);
+  // Of its parent's average now: 20 and 15, the day before 10 and 10.
+  table.useAverageInCalculations("v", true);
+  await expect.poll(below).toBe(27.5);
+  table.useAverageInCalculations("v", false);
+  await expect.poll(below).toBe(30);
+  release();
+});
+
 it("calculates a row listed by its average, which calculations leave out by its value", async () => {
   const { sheet, release } = await open("under", null, observed("3", "1"));
   const table = sheet.table("t");
@@ -73,5 +89,39 @@ it("calculates a row listed by its average, which calculations leave out by its 
   await expect.poll(() => below("v")).toBe(40);
   await expect.poll(() => below("twice")).toBe(40);
   expect(table.get().rows.map(({ key }) => key)).toContain(row("p", "c"));
+  release();
+});
+
+it("loads a series' newest observation again once a newer one came, or in a new version", async () => {
+  /** The value of a sheet opened with the series as it is by then. */
+  const read = async (of: Series, list: Observations) => {
+    const { sheet, release } = await open("loading", of, list);
+    const cell = sheet.table("t").cell(row("r"), "v");
+    await expect.poll(() => valueOf(cell)).not.toBe("pending");
+    release();
+    return valueOf(cell);
+  };
+  const [one, two, three] = ["1", "2", "3"].map((date) => ({ date, key: `day ${date}` }));
+  const second = { ...observed("1", "2", "3"), current: "2" };
+  expect(await read({ observations: [one, two], newestVersion: "noon" }, second)).toBe(1);
+  // The second day is over: as it became.
+  expect(await read({ observations: [one, two, three], newestVersion: "noon" }, second)).toBe(2);
+  // And stays so.
+  expect(await read({ observations: [one, two, three], newestVersion: "eve" }, second)).toBe(2);
+
+  const late = { observations: [{ date: "1", key: "late" }] };
+  expect(await read({ ...late, newestVersion: "noon" }, observed("1"))).toBe("failed");
+  expect(await read({ ...late, newestVersion: "eve" }, observed("1"))).toBe(2);
+});
+
+it("averages a part split on some observations, and a number the newest item lacks", async () => {
+  const { sheet, release } = await open("mixed", null, observed("1", "2"));
+  const w = sheet.widget("w");
+  for (const id of ["parts", "items"]) w.average(id, { past: 1, future: 0 });
+  // 10, and 20 in one split.
+  await expect
+    .poll(() => valueOf(w.cell("parts")))
+    .toMatchObject({ parts: { p: 15 }, summary: 15 });
+  await expect.poll(() => valueOf(w.cell("items"))).toMatchObject({ items: [{ id: "a", ms: 4 }] });
   release();
 });
