@@ -145,6 +145,8 @@ it("reads each setting once as its sheet opens, and what changes before any list
     onRequest,
     observations: { get: () => SHOP_OBSERVATIONS, subscribe: () => () => {} },
     width: () => ({ start: 100, min: 50 }),
+    replaces: null,
+    signal: null,
   });
   of.kept.set("autoHide", false);
   of.tell([["autoHide"]]);

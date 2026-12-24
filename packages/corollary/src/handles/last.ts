@@ -12,6 +12,16 @@ export class LastValues {
   /** By slot (see slotKey), then by row (an entry's: its widget's one, see ONE_ROW). */
   private readonly bySlot = new Map<string, Map<string, unknown>>();
 
+  /** A copy, of `slots` and of those of their rows `has` says. */
+  of(slots: readonly string[], has: (slot: string, row: string) => boolean): LastValues {
+    const copy = new LastValues();
+    for (const slot of slots) {
+      const byRow = [...(this.bySlot.get(slot) ?? [])];
+      copy.bySlot.set(slot, new Map(byRow.filter(([row]) => has(slot, row))));
+    }
+    return copy;
+  }
+
   /** A slot's value of a row as it stands: as `sheet` has it (see Sheet.value), or, still to come
    * there (or followed by none: null), as it was last; PENDING before its first, and where it
    * isn't calculated (see Sheet.awaits). */

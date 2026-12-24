@@ -438,9 +438,13 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
   filters its rows by it meanwhile, and keeps those a row made, so each stays where it is until
   its own value is there.
 - **Opened anew:** `useSheet` opens its sheet anew as what it is opened with changes (e.g. its
-  params). Until the new one has opened, the one before stays drawn, so the page doesn't blank;
-  its `params` say which it is, for what your page draws beside it. Of another id it is null
-  until it has opened: your page draws other tables then.
+  params). The one before stays drawn until the new one has its rows and data; its `params` say
+  which it is, for what your page draws beside it. (Changed again by then, the new one is given up,
+  its loads aborted.) The new one goes on from the one before, as after any change: until its values
+  are calculated, they stand as they were last, so the page doesn't blank. (Where your app opens its
+  sheets itself, `replaces` names the one before, and `signal` gives one up.) To start afresh
+  instead, e.g. for another document, give the component using it another `key`. Of another id it is
+  null until it has opened: your page draws other tables then.
 - **Over time:** a sheet is opened at its observations (`observations`): their keys in order,
   the oldest first, the one it is calculated at (`current`), and, where they are measured, their
   unit (one the browser names, e.g. `"day"`, `"kilometer"`) and each one's position in it, else

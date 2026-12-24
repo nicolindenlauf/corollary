@@ -357,6 +357,85 @@ const holding = (): SheetDef => {
   };
 };
 
+/** What the page loaded of `going`, as it did, and which of it was given up. */
+export const goingLoads: string[] = [];
+
+/** Rows, and data beside them, there after a while: values of their numbers (`times` as much), one
+ * of them slow, one another kind of value and one with another field where `other`, one none; the
+ * rows the first makes, and what adds all of them up. Its rows can't be loaded where it `fails`. */
+const going = ({
+  times,
+  other = false,
+  fails = false,
+}: {
+  times: number;
+  other?: boolean;
+  fails?: boolean;
+}): SheetDef => {
+  const load = async <T>(name: string, loaded: T, signal: AbortSignal): Promise<T> => {
+    goingLoads.push(name);
+    signal.addEventListener("abort", () => goingLoads.push(`${name} given up`));
+    await later(60);
+    if (fails && name === "rows") throw new Error("No such rows");
+    return loaded;
+  };
+  const three = [3, 2, 1].map((index) => ({ id: `r${index}`, n: index * times, makes: index > 2 }));
+  const numbers = table("t", three, [
+    n,
+    slot(
+      "slow",
+      "float",
+      formula({ n: of<number>("n") }, ({ n }) => {
+        busy(60);
+        return n;
+      }),
+    ),
+    slot(
+      "other",
+      other ? "text" : "float",
+      formula({ n: of<number>("n") }, ({ n }) => n),
+    ),
+    slot("record", "record", {
+      ...formula({ n: of<number>("n") }, ({ n }) => ({ n })),
+      fields: [{ id: other ? "m" : "n", kind: "float", read: (one: { n: number }) => one.n }],
+    }),
+    slot(
+      "none",
+      "float",
+      formula({ none: of<number>("none") }, ({ none }) => none),
+    ),
+    slot(
+      "makes",
+      "rows",
+      formula({ makes: maybe(of<boolean>("makes")), n: of<number>("n") }, ({ makes, n }) =>
+        makes ? [{ id: "made", n }] : [],
+      ),
+    ),
+  ]);
+  return {
+    ...sheet([{ ...numbers, rows: { ...numbers.rows, load: (up) => load("rows", three, up) } }], {
+      w: [
+        slot(
+          "rate",
+          "float",
+          formula(
+            { rate: sheetData("rate", source, ({ rate }: { rate: number }) => rate) },
+            ({ rate }) => rate,
+          ),
+        ),
+        slot(
+          "total",
+          "float",
+          formula({ all: rows("t", { n: col<number>("n") }) }, ({ all }) =>
+            sum(all.map(({ n }) => n)),
+          ),
+        ),
+      ],
+    }),
+    data: { rate: { load: (up) => load("rate", { rate: times }, up) } },
+  };
+};
+
 /** The rows given. */
 const given = (loaded: Row[]) => sheet([table("t", loaded, [n])]);
 
@@ -591,6 +670,7 @@ const SHEETS: Record<string, (params: never) => SheetDef> = {
   entering,
   late,
   holding,
+  going,
   given,
   nested,
   dated,

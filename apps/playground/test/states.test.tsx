@@ -2,19 +2,14 @@
  * A cell's states (see CellState) while its value is calculated again: what a page has to draw,
  * and how often it is told to.
  */
-import {
-  createEngine,
-  withRequest,
-  type CellState,
-  type SheetHandle,
-} from "@nico.lindenlauf/corollary";
+import { createEngine, type CellState, type SheetHandle } from "@nico.lindenlauf/corollary";
 import { useHandle } from "@nico.lindenlauf/corollary/react";
 import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 import { PAGE_CONFIG } from "../src/engine.tsx";
 import { SLOW } from "./states.ts";
 import workerUrl from "./states.worker.ts?worker&url";
-import { DICE_OBSERVATIONS } from "./support.ts";
+import { DICE_OBSERVATIONS, openDef, type Opened } from "./support.ts";
 
 const engine = createEngine({
   ...PAGE_CONFIG,
@@ -24,28 +19,14 @@ const engine = createEngine({
 });
 afterAll(() => engine.close());
 
+let opened: Opened;
 let sheet: SheetHandle;
 beforeEach(async () => {
-  let settings = engine.defaultsOf(await SLOW.sheets("slow", null));
-  const listeners = new Set<() => void>();
-  sheet = await engine.open("slow", null, {
-    settings: {
-      get: () => settings,
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => void listeners.delete(listener);
-      },
-    },
-    observations: { get: () => DICE_OBSERVATIONS, subscribe: () => () => {} },
-    onRequest: (request) => {
-      settings = withRequest(settings, request);
-      for (const listener of listeners) listener();
-    },
-    width: () => ({ start: 100, min: 50 }),
-  });
-  sheet.retain();
+  const def = await SLOW.sheets("slow", null);
+  opened = await openDef(engine, "slow", null, DICE_OBSERVATIONS, def);
+  ({ sheet } = opened);
 });
-afterEach(() => sheet.release());
+afterEach(() => opened.release());
 
 const cell = (entry: string) => sheet.widget("slow").cell(entry);
 const enter = (entered: number) => sheet.widget("slow").enter("entered", entered);

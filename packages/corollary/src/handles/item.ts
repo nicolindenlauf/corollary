@@ -48,6 +48,13 @@ export const markedOf = (slots: SlotDef[], autoHide: boolean): string[] =>
 export class Decided {
   private readonly empty = new Map<string, boolean>();
 
+  /** A copy, of those `has` says. */
+  of(has: (key: string) => boolean): Decided {
+    const copy = new Decided();
+    copy.decide([...this.empty].filter(([key]) => has(key)));
+    return copy;
+  }
+
   /** Takes what is known now (see rows.ts's emptyRows), one not known yet (null) keeping its
    * last decision: whether any decision changed. */
   decide(known: Iterable<[string, boolean | null]>): boolean {

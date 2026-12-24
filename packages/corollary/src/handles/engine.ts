@@ -14,7 +14,7 @@ import type {
 import { Pool } from "../compute/pool.ts";
 import { sheetKey } from "../compute/protocol.ts";
 import { Calculations } from "../compute/sheet.ts";
-import { loadsOf } from "../data/loads.ts";
+import { loaded, loadsOf } from "../data/loads.ts";
 import { register } from "../config.ts";
 import { createPageClient } from "../data/page-client.ts";
 import { defaultsOf } from "../engine/settings.ts";
@@ -40,17 +40,28 @@ class EngineImpl implements Engine {
   ): Promise<SheetHandle> => {
     this.refuseClosed();
     const { config, client } = this.parts;
+    const { replaces, signal } = options;
     const request = { id, params };
     const sheet = await config.sheets(id, params);
     this.refuseClosed();
+    signal?.throwIfAborted();
     const loads = loadsOf(client, sheetKey(request), specOf(sheet), config.rowsFreshMs);
-    const handle = new SheetHandleImpl(this.parts, request, sheet, loads, options);
-    // In development, what its formulas name besides their reads (see PageConfig.dev).
-    if (config.dev)
-      warnUnread(sheet).catch((error: unknown) =>
-        console.error("The sheet's formulas couldn't be checked", error),
-      );
-    return handle;
+    // In place of another once what it loads is there: that one is what there is to draw until
+    // then, and it goes on from it as it is then (see SheetHandleImpl).
+    const letGo = replaces === null ? null : await loaded(loads, signal);
+    try {
+      this.refuseClosed();
+      const handle = new SheetHandleImpl(this.parts, request, sheet, loads, options);
+      // In development, what its formulas name besides their reads (see PageConfig.dev).
+      if (config.dev)
+        warnUnread(sheet).catch((error: unknown) =>
+          console.error("The sheet's formulas couldn't be checked", error),
+        );
+      return handle;
+    } finally {
+      // Held by whoever opened it by then, if it is to be drawn: nothing is loaded again.
+      if (letGo !== null) setTimeout(letGo);
+    }
   };
 
   readonly check = (sheet: SheetDef): void => checkSheet(sheet, this.parts.config.templates);

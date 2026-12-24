@@ -41,6 +41,8 @@ const open = (id: string, params: unknown) => {
     observations: { get: () => DICE_OBSERVATIONS, subscribe: () => () => {} },
     onRequest: () => {},
     width: () => ({ start: 100, min: 50 }),
+    replaces: null,
+    signal: null,
   });
 };
 

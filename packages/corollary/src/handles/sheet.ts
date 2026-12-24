@@ -28,11 +28,12 @@ import type {
   WidgetHandle,
 } from "../api.ts";
 import type { QueryClient } from "@tanstack/query-core";
+import type { CellOwner } from "./cell.ts";
 import { ChosenHandle } from "./chosen.ts";
 import { LastValues } from "./last.ts";
 import type { Pool } from "../compute/pool.ts";
 import { sheetKey, type SheetRequest } from "../compute/protocol.ts";
-import { type Calculations, Sheet } from "../compute/sheet.ts";
+import { type Calculations, type Listed, Sheet } from "../compute/sheet.ts";
 
 import { type Loads, loadStateOf } from "../data/loads.ts";
 import { type Sockets, socketsOf } from "../data/sockets.ts";
@@ -43,9 +44,9 @@ import type { CalcSettings } from "../engine/settings.ts";
 import { type RowTree, treesOf } from "../engine/tree.ts";
 import { Emitter, sameJson } from "./handle.ts";
 import { HistoryHandleImpl } from "./history.ts";
-import { TableHandleImpl } from "./table.ts";
+import { TableHandleImpl, type TableStart } from "./table.ts";
 import { sheetTemplates } from "./templates.ts";
-import { WidgetHandleImpl } from "./widget.ts";
+import { WidgetHandleImpl, type WidgetStart } from "./widget.ts";
 import { specOf, type SheetSpec } from "../engine/spec.ts";
 
 /** Sheets made so far, each a session of the workers (see SessionData), and loads of a page's
@@ -87,6 +88,17 @@ type Makings = {
   renewals: number;
 };
 
+/** What a sheet starts from where it replaces another (see OpenOptions.replaces): what its page
+ * showed last, copied, as nothing is kept of the other: what its values were (see LastValues), of
+ * the slots both draw alike, of the rows it has; those its rows columns made (see
+ * Sheet.listings); and what each table and widget starts from. */
+type SheetStart = {
+  last: LastValues;
+  rows: ReadonlyMap<string, Listed>;
+  tables: ReadonlyMap<string, TableStart>;
+  widgets: ReadonlyMap<string, WidgetStart>;
+};
+
 const sameMakings = (a: Makings, b: Makings) =>
   (Object.keys(a) as (keyof Makings)[]).every((part) => a[part] === b[part]);
 
@@ -102,19 +114,30 @@ export const checkSheet = (sheet: SheetDef, templates: Templates): void => {
   sheetTemplates(spec, templates);
 };
 
+/** What draws a slot's values takes them as: of their kind, with a detail or without, with their
+ * fields. */
+const drawnAs = (graph: SheetGraph, slot: string): string => {
+  const { kind, detail, fields } = graph.defOf(graph.slotOf(slot));
+  return JSON.stringify([
+    kind,
+    detail !== undefined,
+    fields?.map((field) => [field.id, field.kind]),
+  ]);
+};
+
+/** A sheet's handle as the engine made it. */
+const ownOf = (sheet: SheetHandle): SheetHandleImpl => {
+  if (!(sheet instanceof SheetHandleImpl)) throw new Error("A sheet the engine didn't open");
+  return sheet;
+};
+
 /** A sheet's checked graph, for the engine's own (e.g. its arrows): not a part of its surface,
  * where states carry what the app draws. */
-export const graphOf = (sheet: SheetHandle): SheetGraph => {
-  if (!(sheet instanceof SheetHandleImpl)) throw new Error("A sheet the engine didn't open");
-  return sheet.graph;
-};
+export const graphOf = (sheet: SheetHandle): SheetGraph => ownOf(sheet).graph;
 
 /** Which widgets a sheet's reads of families of widgets read now (see ChosenHandle), for the
  * engine's own (its arrows), as `graphOf`. */
-export const chosenOf = (sheet: SheetHandle): ChosenHandle => {
-  if (!(sheet instanceof SheetHandleImpl)) throw new Error("A sheet the engine didn't open");
-  return sheet.chosen;
-};
+export const chosenOf = (sheet: SheetHandle): ChosenHandle => ownOf(sheet).chosen;
 
 export class SheetHandleImpl implements SheetHandle {
   readonly graph: SheetGraph;
@@ -136,11 +159,7 @@ export class SheetHandleImpl implements SheetHandle {
   private readonly events = new Emitter<SheetEvent>();
   /** Told when the sheet calculating now changes: what follows it (histories) follows. */
   private readonly sheets = new Emitter<"sheet">();
-  private readonly owner = {
-    sheet: () => this.sheet,
-    onSheet: (listener: () => void) => this.sheets.on("sheet", listener),
-    last: new LastValues(),
-  };
+  private readonly owner: CellOwner;
 
   /** The sheet calculating now, and what it was made of. */
   private sheet: Sheet;
@@ -178,40 +197,69 @@ export class SheetHandleImpl implements SheetHandle {
     this.source = options.settings;
     this.observations = options.observations;
     this.graph = new SheetGraph(this.def);
+    // All it takes of the sheet replaced. (A function made here naming that one would keep it, and
+    // with it the one it replaced, and so on.)
+    const from = options.replaces === null ? null : ownOf(options.replaces).handOver(this);
+    this.owner = {
+      sheet: () => this.sheet,
+      onSheet: (listener) => this.sheets.on("sheet", listener),
+      last: from?.last ?? new LastValues(),
+    };
     this.chosen = new ChosenHandle(this.owner, this.graph);
     const templates = sheetTemplates(this.def, engine.config.templates);
     this.sockets = socketsOf(this.def, this.source, options.onRequest);
-    const { tables, widgets } = this.def;
-    this.tables = new Map(
-      tables.map((table) => [
-        table.id,
+    this.tables = new Map();
+    for (const { id } of this.def.tables)
+      this.tables.set(
+        id,
         new TableHandleImpl(
-          table.id,
+          id,
           this.graph,
           this.source,
-          this.sockets.table(table.id),
+          this.sockets.table(id),
           this.owner.last,
           options.width,
-          templates.tables.get(table.id)!,
+          templates.tables.get(id)!,
+          from?.tables.get(id) ?? null,
         ),
-      ]),
-    );
-    this.widgets = new Map(
-      widgets.map((widget) => [
-        widget.id,
+      );
+    this.widgets = new Map();
+    for (const { id } of this.def.widgets)
+      this.widgets.set(
+        id,
         new WidgetHandleImpl(
-          widget.id,
+          id,
           this.graph,
           this.source,
-          this.sockets.widget(widget.id),
+          this.sockets.widget(id),
           this.owner.last,
-          templates.widgets.get(widget.id)!,
+          templates.widgets.get(id)!,
+          from?.widgets.get(id) ?? null,
         ),
-      ]),
-    );
+      );
     this.made = this.makings();
-    this.sheet = this.sheetOf(this.made, null);
+    this.sheet = this.sheetOf(this.made, from?.rows ?? new Map());
     this.state = this.stateNow();
+  }
+
+  /** What `to`, replacing it, starts from. */
+  private handOver(to: SheetHandleImpl): SheetStart {
+    const { request, graph, tables, widgets } = this;
+    if (to.request.id !== request.id)
+      throw new Error(`The sheet ${to.request.id} can't go on from another: ${request.id}`);
+    const own = new Set(graph.slotKeys());
+    const alike = to.graph
+      .slotKeys()
+      .filter((slot) => own.has(slot) && drawnAs(graph, slot) === drawnAs(to.graph, slot));
+    return {
+      last: this.owner.last.of(alike, (slot, row) => {
+        const place = graph.slotOf(slot);
+        return "widget" in place || tables.get(place.table)!.has(row);
+      }),
+      rows: this.sheet.listings(),
+      tables: new Map([...tables].map(([id, table]) => [id, table.handOver()])),
+      widgets: new Map([...widgets].map(([id, widget]) => [id, widget.handOver()])),
+    };
   }
 
   readonly get = () => this.state;
@@ -260,7 +308,7 @@ export class SheetHandleImpl implements SheetHandle {
     this.open = true;
     if (this.released) {
       this.made = this.makings();
-      this.sheet = this.sheetOf(this.made, this.sheet);
+      this.sheet = this.sheetOf(this.made, this.sheet.listings());
       this.released = false;
     }
     this.stops = [
@@ -319,7 +367,7 @@ export class SheetHandleImpl implements SheetHandle {
     if (!sameMakings(made, this.made)) {
       const previous = this.sheet;
       this.made = made;
-      this.sheet = this.sheetOf(made, previous);
+      this.sheet = this.sheetOf(made, previous.listings());
       this.sheet.retain();
       for (const handle of this.handles()) {
         handle.detach();
@@ -462,8 +510,8 @@ export class SheetHandleImpl implements SheetHandle {
     return loaded;
   }
 
-  /** A sheet of what it is made of, after the one the page showed before, if any. */
-  private sheetOf(made: Makings, before: Sheet | null): Sheet {
+  /** A sheet of what it is made of, after one listing its rows so (see SheetInput.before). */
+  private sheetOf(made: Makings, before: ReadonlyMap<string, Listed>): Sheet {
     const { graph, key } = this;
     return new Sheet({
       client: this.engine.client,
@@ -486,7 +534,7 @@ export class SheetHandleImpl implements SheetHandle {
       wires: made.loaded.sent,
       rows: made.loaded.rows,
       complete: made.loaded.complete,
-      before: before?.listings() ?? new Map(),
+      before,
       renew: () => this.renew(),
     });
   }

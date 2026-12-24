@@ -157,6 +157,15 @@ type Published = {
   drawn: Drawn;
 };
 
+/** What a table starts from where its sheet replaces another (see SheetStart): what auto-hiding
+ * decided last of its columns and its rows (see Decided), and the rows closed while filtering
+ * (see TableHandleImpl.closed). */
+export type TableStart = {
+  columns: Decided;
+  rows: Decided;
+  closed: { filters: string; rows: string[] };
+};
+
 /** What of a column's state changes while its sheet is open (see SlotState): its filter's
  * column is its own, the same. */
 const changing = ({
@@ -195,7 +204,7 @@ export class TableHandleImpl
   private readonly rowColumns: ColumnDef[];
   /** The rows auto-hiding left out last (see Decided), how often that changed, and how far the
    * rows whose values arrived have been told of (see Sheet.arrivedRows). */
-  private readonly rowsDecided = new Decided();
+  private readonly rowsDecided: Decided;
   private rowsDecidedVersion = 0;
   private rowsDecidedFrom = 0;
   /** Whether each row passes the filters (see `matches`), of the sheet followed and these
@@ -212,10 +221,10 @@ export class TableHandleImpl
   /** The columns showing nothing in any row listed (see emptyColumns), as last told, and as
    * auto-hiding decided them last (see Decided). */
   private empty: string[] = NONE;
-  private readonly columnsDecided = new Decided();
+  private readonly columnsDecided: Decided;
   /** The rows closed while filtering (closed for these filters only: a change of filters opens
    * every row again). */
-  private closed: { filters: string; rows: string[] } = { filters: "[]", rows: NONE };
+  private closed: TableStart["closed"];
   /** The rows expanded now, and the rows that have rows drawn under them (while nested). */
   private expanded: Record<string, boolean> = {};
   private parents: string[] = NONE;
@@ -234,6 +243,7 @@ export class TableHandleImpl
     last: LastValues,
     width: ValueWidth,
     templates: ItemTemplatesOf,
+    from: TableStart | null,
   ) {
     super(source, sockets, last, (column) => ({ table: id, column }));
     this.id = id;
@@ -243,6 +253,9 @@ export class TableHandleImpl
     this.def = graph.tableSpec(id);
     this.original = slotOrder(this.def);
     this.byId = new Map(this.def.columns.map((column) => [column.id, column]));
+    this.columnsDecided = from?.columns ?? new Decided();
+    this.rowsDecided = from?.rows ?? new Decided();
+    this.closed = from?.closed ?? { filters: "[]", rows: NONE };
     const path = graph.pathColumnOf(id);
     this.rowColumns = this.def.columns.filter(
       (column) => column.id !== this.def.labels && column.id !== this.def.ids && column !== path,
@@ -308,6 +321,21 @@ export class TableHandleImpl
   }
 
   readonly get = () => this.state;
+
+  /** What the same table of a sheet replacing its own starts from. */
+  handOver(): TableStart {
+    return {
+      columns: this.columnsDecided.of(() => true),
+      rows: this.rowsDecided.of((row) => this.has(row)),
+      closed: this.closed,
+    };
+  }
+
+  /** Whether it may have a row: any, as long as not all of its rows are known. */
+  has(row: string): boolean {
+    const { sheet, id } = this;
+    return sheet === null || !sheet.rowsKnown(id) || sheet.tree(id).has(row);
+  }
 
   readonly cell = (row: string, column: string): CellHandle => {
     const def = this.byId.get(column);

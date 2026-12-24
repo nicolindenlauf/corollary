@@ -37,6 +37,10 @@ import type { LastValues } from "./last.ts";
 import type { ItemTemplatesOf } from "./templates.ts";
 import { averageState, editorState, showingOf } from "./value.ts";
 
+/** What a widget starts from where its sheet replaces another (see SheetStart): what auto-hiding
+ * decided last of its entries (see Decided). */
+export type WidgetStart = { decided: Decided };
+
 export class WidgetHandleImpl
   extends ItemHandleImpl<WidgetState, never, ReturnType<Sockets["widget"]>>
   implements WidgetHandle
@@ -46,7 +50,7 @@ export class WidgetHandleImpl
   private readonly spec: WidgetSpec;
   private state: WidgetState;
   /** Its entries auto-hiding left out last (see Decided). */
-  private readonly decided = new Decided();
+  private readonly decided: Decided;
   /** Its entries' states, by id: the same objects while their settings stay the same (see
    * `entryState`). */
   private readonly byId = new Map<string, EntryState>();
@@ -62,10 +66,12 @@ export class WidgetHandleImpl
     sockets: ReturnType<Sockets["widget"]>,
     last: LastValues,
     templates: ItemTemplatesOf,
+    from: WidgetStart | null,
   ) {
     super(source, sockets, last, (entry) => ({ widget: id, entry }));
     this.id = id;
     this.graph = graph;
+    this.decided = from?.decided ?? new Decided();
     const spec = graph.widgetSpec(id);
     this.spec = spec;
     this.original = slotOrder(spec);
@@ -127,6 +133,11 @@ export class WidgetHandleImpl
   }
 
   readonly get = () => this.state;
+
+  /** What the same widget of a sheet replacing its own starts from. */
+  handOver(): WidgetStart {
+    return { decided: this.decided.of(() => true) };
+  }
 
   readonly enter = (entry: string, entered: unknown) => this.sockets.enter(entry, entered);
 

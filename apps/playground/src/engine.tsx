@@ -80,7 +80,7 @@ export type SheetSetup = {
    * back from the last (a slider shows it the other way round, later to the right). */
   over: { name: string; setting: Setting<number>; min: number; max: number; back: boolean };
   kept: KeptSheet;
-  options: OpenOptions;
+  options: Omit<OpenOptions, "replaces" | "signal">;
 };
 
 const setupOf = (

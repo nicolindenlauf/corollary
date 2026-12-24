@@ -10,7 +10,7 @@ import { afterEach, beforeAll, expect, it, vi, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import { App } from "../src/App.tsx";
-import { engine, SETUPS, type SheetSetup } from "../src/engine.tsx";
+import { engine, SETUPS, type SheetSetup, shopSetup } from "../src/engine.tsx";
 import { SHEET, VIEWER } from "../src/settings.ts";
 import { sheetOf } from "../src/sheets.ts";
 
@@ -118,7 +118,7 @@ it("draws arrows to the one of a family of widgets chosen now", async () => {
 
 it("keeps the arrows to the one chosen while the choice is calculated again", async () => {
   const { id, params, options, kept } = SETUPS.shop;
-  const shop = await engine.open(id, params, options);
+  const shop = await engine.open(id, params, { ...options, replaces: null, signal: null });
   shop.retain();
   /** The region widgets' entries at the arrows' ends, each time they were drawn. */
   const drawn: string[] = [];
@@ -136,11 +136,12 @@ it("keeps the arrows to the one chosen while the choice is calculated again", as
     const { props } = useLinkTarget({ in: "widget", item: "market", entry: "homeVat" });
     return <h2 {...props}>VAT at home</h2>;
   };
-  const screen = await render(
-    <SheetLinks {...LINKS_DEFAULTS} sheet={shop} told={told}>
+  const page = (sheet: SheetHandle) => (
+    <SheetLinks {...LINKS_DEFAULTS} sheet={sheet} told={told}>
       <HomeVat />
-    </SheetLinks>,
+    </SheetLinks>
   );
+  const screen = await render(page(shop));
   const homeVat = shop.widget("market").cell("homeVat");
   const vat = () => {
     const state = homeVat.get();
@@ -162,12 +163,27 @@ it("keeps the arrows to the one chosen while the choice is calculated again", as
   shop.widget("market").enter("home", "us");
   await expect.poll(() => drawn.at(-1)).toBe("region-us");
   expect(drawn).not.toContain("");
+
+  // Nor while a sheet opened in its place, over other days, works it out.
+  drawn.length = 0;
+  const other = shopSetup(7);
+  const next = await engine.open(id, other.params, {
+    ...other.options,
+    replaces: shop,
+    signal: null,
+  });
+  next.retain();
+  await screen.rerender(page(next));
+  await expect.poll(() => next.get().activity.calculating).toBe(true);
+  await expect.poll(() => next.get().activity.calculating).toBe(false);
+  expect(new Set(drawn)).toEqual(new Set(["region-us"]));
   shop.release();
+  next.release();
 });
 
 it("shows no arrows of what is taken out under the pointer, or with the focus", async () => {
   const { id, params, options } = SETUPS.shop;
-  const shop = await engine.open(id, params, options);
+  const shop = await engine.open(id, params, { ...options, replaces: null, signal: null });
   const shownBy = { hover: true, focus: true, keep: "one" } as const;
   const price = { in: "table", item: "products", column: "price" } as const;
   const Title = () => <button {...useLinkTarget(price).props}>Price</button>;
@@ -197,7 +213,8 @@ it("shows no arrows of what is taken out under the pointer, or with the focus", 
 });
 
 it("shows no arrows of what the sheet replacing one no longer has, while still hovered", async () => {
-  const open = ({ id, params, options }: SheetSetup) => engine.open(id, params, options);
+  const open = ({ id, params, options }: SheetSetup) =>
+    engine.open(id, params, { ...options, replaces: null, signal: null });
   const [shop, dice] = await Promise.all([open(SETUPS.shop), open(SETUPS.dice)]);
   /** A page drawing the header of the shop's products, whatever its sheet. */
   const page = (sheet: SheetHandle) => (
@@ -221,10 +238,32 @@ it("stays drawn as the shop opens over more days, its days following", async () 
   const day = screen.getByRole("slider", { name: "Day" });
   await expect.element(day).toHaveAttribute("max", "13");
   await expect.element(screen.getByText("Size M")).toBeVisible();
-  const table = document.querySelector("table");
+  await expect.poll(() => document.querySelector(".pending")).toBeNull();
+  const table = document.querySelector("table")!;
+  const page = () =>
+    JSON.stringify({
+      names: [...table.querySelectorAll("tbody td:first-child")].map((cell) => cell.textContent),
+      titles: table.querySelectorAll("thead tr:last-child th").length,
+      blank: document.querySelectorAll(".pending").length,
+    });
+  const doing = () => document.querySelector(".activity")!.textContent;
+  await expect.poll(doing).toBe("Up to date");
+  // What it shows, and says it is doing, in every frame until the shop is calculated over them.
+  const seen = { pages: new Set([page()]), doing: new Set([doing()]) };
+  let watching = true;
+  const watch = () => {
+    if (!watching) return;
+    seen.pages.add(page());
+    seen.doing.add(doing());
+    requestAnimationFrame(watch);
+  };
+  watch();
   await screen.getByRole("combobox", { name: "Over" }).selectOptions("28 days");
   await expect.element(day).toHaveAttribute("max", "27");
-  await expect.element(screen.getByText("Size M")).toBeVisible();
+  await expect.poll(doing).toBe("Up to date");
+  watching = false;
+  expect([...seen.pages]).toHaveLength(1);
+  expect([...seen.doing]).toEqual(["Up to date", "Loading…", "Calculating…"]);
   // The same element: the page never went.
   expect(document.querySelector("table")).toBe(table);
 });

@@ -1,7 +1,8 @@
 /**
  * What a sheet loads: its tables' rows (see rows.ts), and its own data that isn't given (see
- * SheetDef.data), each time it opens. Each is a query of the engine's cache, loaded as the sheet is
- * held.
+ * SheetDef.data), each time it opens. Each is a query of the engine's cache, loaded once it is
+ * subscribed to: as the sheet is held, or before, where it opens with all of it there (see
+ * `loaded`).
  */
 import { type QueryClient, QueryObserver } from "@tanstack/query-core";
 import type { LoadState } from "../api.ts";
@@ -43,6 +44,36 @@ export const loadsOf = (
     ),
   ),
 });
+
+/** Loads all of it: done once each is there, or failed to load (one the cache has is there, and
+ * loaded again in the background where it is old). It stays subscribed to until what this gives is
+ * called: a sheet held by then doesn't load it again; or until `signal` aborts (see
+ * OpenOptions.signal), which rejects this: a load nothing is subscribed to any more is aborted. */
+export const loaded = async (
+  { rows, data }: Loads,
+  signal: AbortSignal | null,
+): Promise<() => void> => {
+  const queries = [...rows, ...data.values()];
+  const stops = queries.map((query) => query.subscribe(() => {}));
+  const letGo = () => {
+    for (const stop of stops) stop();
+  };
+  signal?.addEventListener("abort", letGo);
+  await Promise.all(
+    queries
+      .filter((query) => query.getCurrentResult().data === undefined)
+      // The load running: why it failed is the query's (see loadStateOf).
+      .map((query) =>
+        query
+          .getCurrentQuery()
+          .fetch()
+          .catch(() => {}),
+      ),
+  );
+  signal?.removeEventListener("abort", letGo);
+  signal?.throwIfAborted();
+  return letGo;
+};
 
 /** What a query has loaded, as the sheet's state tells it; undefined, what is given is there. */
 export const loadStateOf = <T>(query: Loading<T> | undefined): LoadState => {

@@ -25,6 +25,8 @@ it("opens a long table, every row calculated and listed in order", async () => {
     observations: { get: () => DICE_OBSERVATIONS, subscribe: () => () => {} },
     onRequest: () => {},
     width: () => ({ start: 100, min: 50 }),
+    replaces: null,
+    signal: null,
   });
   sheet.retain();
   const table = sheet.table("long");

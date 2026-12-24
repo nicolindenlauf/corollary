@@ -67,9 +67,10 @@ const SheetPage = ({ setup }: { setup: SheetSetup }) => {
   const [opened, setOpened] = useState<HistoryTarget | null>(null);
   if (sheet === null) return <p className="loading">Opening the sheet…</p>;
   const { tables, widgets } = sheet.get().def;
+  const drawn = setupOfDrawn(setup.id, sheet);
   return (
     <Links sheet={sheet}>
-      <Toolbar sheet={sheet} setup={setupOfDrawn(setup.id, sheet)} />
+      <Toolbar sheet={sheet} setup={drawn} opening={drawn !== setup} />
       <OpenHistory value={setOpened}>
         <main>
           <div className="widgets">
@@ -89,9 +90,17 @@ const SheetPage = ({ setup }: { setup: SheetSetup }) => {
   );
 };
 
-/** What the sheet is doing and what it couldn't load, the observation it shows, and its
- * settings' controls. */
-const Toolbar = ({ sheet, setup }: { sheet: SheetHandle; setup: SheetSetup }) => {
+/** What the sheet is doing (`opening`: another is, in its place) and what it couldn't load, the
+ * observation it shows, and its settings' controls. */
+const Toolbar = ({
+  sheet,
+  setup,
+  opening,
+}: {
+  sheet: SheetHandle;
+  setup: SheetSetup;
+  opening: boolean;
+}) => {
   const { activity, tables, data } = useHandle(sheet);
   const failed = Object.entries({ ...tables, ...data }).flatMap(([name, { error }]) =>
     error === null ? [] : [`${name} (${error})`],
@@ -173,7 +182,11 @@ const Toolbar = ({ sheet, setup }: { sheet: SheetHandle; setup: SheetSetup }) =>
         </span>
       )}
       <span className="activity" aria-live="polite">
-        {activity.downloading ? "Loading…" : activity.calculating ? "Calculating…" : "Up to date"}
+        {opening || activity.downloading
+          ? "Loading…"
+          : activity.calculating
+            ? "Calculating…"
+            : "Up to date"}
       </span>
     </div>
   );

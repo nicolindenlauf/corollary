@@ -5,14 +5,17 @@
 import {
   createEngine,
   FROM_ZERO,
+  type CellHandle,
   type FilterState,
   type Observations,
   type Series,
+  type SheetHandle,
 } from "@nico.lindenlauf/corollary";
 import { afterAll, expect, it, onTestFinished, vi } from "vitest";
+import { cdp } from "vitest/browser";
 import { createPageClient } from "../../../packages/corollary/src/data/page-client.ts";
 import { PAGE_CONFIG } from "../src/engine.tsx";
-import { SMALL, smallSheet } from "./small.ts";
+import { goingLoads, SMALL, smallSheet } from "./small.ts";
 import workerUrl from "./small.worker.ts?worker&url";
 import { openDef, type Opened, row, valueOf } from "./support.ts";
 
@@ -415,4 +418,137 @@ it("names the value whose formula broke, of what reads it too", async () => {
       message: "w/broken: TypeError: not a function",
     });
   release();
+});
+
+/** The sheet `going` opened in place of `before`, if one is given, with its settings. */
+const goingOn = (
+  params: { times: number; other?: boolean; fails?: boolean },
+  before?: Opened,
+  signal?: AbortSignal,
+) => openDef(engine, "going", params, observed("1"), smallSheet("going", params), before, signal);
+
+it("opens in place of another once all it loads is there, as that was last", async () => {
+  const first = await goingOn({ times: 1 });
+  const listed = ({ sheet }: Opened) => {
+    const { rows, leftOut } = sheet.table("t").get();
+    return { rows: rows.map(({ key }) => key), leftOut };
+  };
+  first.sheet.table("t").toggleSort("slow", { add: false });
+  first.sheet.table("t").filter("slow", { min: 1.5 });
+  const was = {
+    rows: [row("r2"), row("r3"), row("r3", "made")],
+    leftOut: ["none"],
+  };
+  await expect.poll(() => listed(first)).toEqual(was);
+  const cells = ({ sheet }: Opened) =>
+    Object.fromEntries([
+      ...["n", "slow", "other", "record"].map((id) => [id, sheet.table("t").cell(row("r3"), id)]),
+      ["rate", sheet.widget("w").cell("rate")],
+    ]) as Record<string, CellHandle>;
+  const values = (of: Opened) =>
+    Object.fromEntries(Object.entries(cells(of)).map(([id, cell]) => [id, valueOf(cell)]));
+  await expect
+    .poll(() => values(first))
+    .toEqual({ n: 3, slow: 3, other: 3, record: { n: 3 }, rate: 1 });
+
+  goingLoads.length = 0;
+  const next = await goingOn({ times: 2, other: true }, first);
+  const there = { complete: true, error: null };
+  expect(next.sheet.get()).toMatchObject({ tables: { t: there }, data: { rate: there } });
+  expect(listed(next)).toEqual(was);
+  const seen: string[][] = [];
+  next.sheet.table("t").on("rows", () => seen.push(listed(next).rows));
+  const states = Object.entries(cells(next)).map(([id, cell]) => [id, cell.get()] as const);
+  expect(Object.fromEntries(states)).toMatchObject({
+    n: { status: "pending", before: { status: "ready", value: 3 } },
+    slow: { status: "pending", before: { status: "ready", value: 3 } },
+    // Drawn as another kind of value, or by another field: not as it was.
+    other: { status: "pending", before: null, def: { kind: "text" } },
+    record: { status: "pending", before: null },
+    rate: { status: "pending", before: { status: "ready", value: 1 } },
+  });
+  // The one passing now came in once its value was there; no other came, went or moved.
+  const now = [row("r1"), ...was.rows];
+  await expect.poll(() => listed(next)).toEqual({ rows: now, leftOut: was.leftOut });
+  expect(seen).toEqual([now]);
+  await expect.poll(() => values(next)).toMatchObject({ n: 6, slow: 6, record: { n: 6 }, rate: 2 });
+  // What it waited for, it loaded once.
+  expect(goingLoads.sort()).toEqual(["rate", "rows"]);
+  first.sheet.release();
+  next.release();
+});
+
+it("goes on from the last values there were, however often it is replaced meanwhile", async () => {
+  const sheets = [await goingOn({ times: 1 })];
+  const slow = () => sheets.at(-1)!.sheet.table("t").cell(row("r3"), "slow");
+  await expect.poll(() => valueOf(slow())).toBe(3);
+  for (const times of [2, 3]) {
+    sheets.push(await goingOn({ times }, sheets.at(-1)));
+    expect(slow().get()).toMatchObject({ status: "pending", before: { value: 3 } });
+  }
+  await expect.poll(() => valueOf(slow())).toBe(9);
+  for (const { sheet } of sheets) sheet.release();
+});
+
+it("keeps nothing of the sheets replaced", async () => {
+  const replaced: WeakRef<SheetHandle>[] = [];
+  let shown = await goingOn({ times: 1 });
+  for (const times of [2, 3, 4]) {
+    const next = await goingOn({ times }, shown);
+    shown.sheet.release();
+    replaced.push(new WeakRef(shown.sheet));
+    shown = next;
+  }
+  const kept = async () => {
+    await cdp().send("HeapProfiler.collectGarbage");
+    return replaced.filter((sheet) => sheet.deref() !== undefined).length;
+  };
+  await expect.poll(kept).toBe(0);
+  shown.release();
+});
+
+it("gives up opening one wanted no more, and what it was loading", async () => {
+  const first = await goingOn({ times: 1 });
+  goingLoads.length = 0;
+  const wanted = new AbortController();
+  // None of the cache's yet.
+  const params = { times: 8 };
+  const opening = goingOn(params, first, wanted.signal);
+  await expect.poll(() => goingLoads).toEqual(["rows", "rate"]);
+  wanted.abort(new Error("Another is wanted"));
+  await expect(opening).rejects.toThrow("Another is wanted");
+  expect(goingLoads.slice(2)).toEqual(["rows given up", "rate given up"]);
+  // Wanted again, it is loaded anew.
+  const next = await goingOn(params, first);
+  await expect.poll(() => valueOf(next.sheet.widget("w").cell("rate"))).toBe(8);
+  first.sheet.release();
+  next.release();
+});
+
+it("opens in place of another without what fails to load, saying why", async () => {
+  const first = await goingOn({ times: 1 });
+  const total = ({ sheet }: Opened) => sheet.widget("w").cell("total");
+  await expect.poll(() => valueOf(total(first))).toBe(9);
+  const next = await goingOn({ times: 2, fails: true }, first);
+  expect(next.sheet.get().tables.t).toEqual({ complete: false, error: "No such rows" });
+  // What reads its rows says so too, rather than go on as it was.
+  await expect
+    .poll(() => total(next).get())
+    .toMatchObject({ status: "failed", reason: "unavailable", message: "No such rows" });
+  first.sheet.release();
+  next.release();
+});
+
+it("doesn't open in place of another where its engine closes meanwhile, nor of another's", async () => {
+  const closing = engineOf(10_000);
+  const params = { times: 2 };
+  const asked = [closing, "going", params, observed("1"), smallSheet("going", params)] as const;
+  const first = await openDef(...asked);
+  const opening = openDef(...asked, first);
+  closing.close();
+  await expect(opening).rejects.toThrow("an engine closed");
+  const given = smallSheet("given", []);
+  const other = openDef(engine, "given", [], observed("1"), given, first);
+  await expect(other).rejects.toThrow("The sheet given can't go on from another: going");
+  first.release();
 });

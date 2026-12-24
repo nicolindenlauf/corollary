@@ -796,8 +796,9 @@ export type SeriesLoader = { load: (wanted: WantedObservation[]) => Promise<void
  * values, and the sheets it opens. Each engine has its own (e.g. one per test), its kinds and
  * language map those of its realm (see SharedConfig). Implemented: handles/engine.ts. */
 export type Engine = {
-  /** Opens a sheet: its definition loaded (see SheetLoader), checked, its handles made. It
-   * loads and calculates while held (see SheetHandle.retain). */
+  /** Opens a sheet: its definition loaded (see SheetLoader), checked, its handles made; one in
+   * place of another (see OpenOptions.replaces) with its rows and data loaded too. It loads and
+   * calculates while held (see SheetHandle.retain). */
   open: (id: string, params: unknown, options: OpenOptions) => Promise<SheetHandle>;
   /** Checks a sheet as opening it does, without opening it (e.g. in a test):
    * throws on the first thing it finds wrong. */
@@ -820,6 +821,17 @@ export type OpenOptions = {
   onRequest: (request: SettingsRequest) => void;
   /** A column's width at first and at least (see ValueWidth). */
   width: ValueWidth;
+  /** The sheet it is opened in place of: the same one (its id) as opened before, e.g. with other
+   * params, which the page draws until this one opens; null: none. It opens once its rows and
+   * data are there (or why not, see SheetState), and goes on from what the page drew, as after any
+   * change: until a value is calculated it stands as it was last there (see CellState's `before`),
+   * its row listed by it, where its slot is still drawn alike (its kind, its fields, with a detail
+   * or without). What it goes on from is taken as it opens: nothing is kept of the other sheet. */
+  replaces: SheetHandle | null;
+  /** Gives up opening it once it aborts, e.g. as another is wanted by then: `open` rejects with its
+   * reason, and what it was loading is aborted (see Loader), but for what another sheet waits for
+   * too. Null: never. Of no effect once the sheet has opened. */
+  signal: AbortSignal | null;
 };
 
 // ═══════════════════════════════════════════════════════════════════════════ settings
@@ -1315,8 +1327,8 @@ export type CellState<K extends Kind = Kind> = { def: SlotDef } & (
       status: "pending";
       history: boolean;
       /** What the page may draw until it is there, so what it shows changes once: the value as it
-       * was last, of the settings, rows and observation as they were then. Null before its first
-       * (a sheet opened anew has cells of its own, see Engine.open). */
+       * was last, of the settings, rows and observation as they were then (at first, in the sheet
+       * its own replaces, see OpenOptions.replaces). Null before its first. */
       before: SettledCellState<K> | null;
     }
   | { status: "ready"; value: Kinds[K]; detail: unknown; history: boolean }

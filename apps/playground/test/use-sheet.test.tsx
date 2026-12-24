@@ -16,9 +16,15 @@ import { SHOP } from "./support.ts";
 let waiting: Map<number, { open: () => void; fail: () => void }>;
 /** Every sheet opened, with how often it was retained and released. */
 let opened: SheetHandle[];
+/** The sheet each one asked for was to be opened in place of (see OpenOptions.replaces). */
+let asked: OpenOptions["replaces"][];
+/** The days of those given up before they had opened (see OpenOptions.signal). */
+let givenUp: number[];
 beforeEach(() => {
   waiting = new Map();
   opened = [];
+  asked = [];
+  givenUp = [];
 });
 
 const engine = createEngine({
@@ -39,8 +45,12 @@ const engine = createEngine({
 afterAll(() => engine.close());
 
 const open = engine.open;
-vi.spyOn(engine, "open").mockImplementation(async (...asked) => {
-  const sheet = await open(...asked);
+vi.spyOn(engine, "open").mockImplementation(async (id, params, options) => {
+  asked.push(options.replaces);
+  const sheet = await open(id, params, options).catch((error: unknown) => {
+    if (error === options.signal?.reason) givenUp.push((params as typeof SHOP).days);
+    throw error;
+  });
   vi.spyOn(sheet, "retain");
   vi.spyOn(sheet, "release");
   opened.push(sheet);
@@ -56,7 +66,12 @@ const held = () =>
     )
     .map(({ params }) => (params as typeof SHOP | null)?.days);
 
-const OPTIONS: Record<SheetId, OpenOptions> = {
+/** The days of the sheet each was opened in place of, in the order they were asked for; null: of
+ * none. */
+const replaced = () =>
+  asked.map((sheet) => (sheet === null ? null : (sheet.params as typeof SHOP).days));
+
+const OPTIONS: Record<SheetId, Omit<OpenOptions, "replaces" | "signal">> = {
   shop: SETUPS.shop.options,
   dice: SETUPS.dice.options,
 };
@@ -94,15 +109,17 @@ it.each([false, true])(
 
     await screen.rerender(page(8));
     await screen.rerender(page(9));
-    // One asked for no more when it opens is never drawn, nor held.
+    // One asked for no more when it could open is given up: never drawn, nor held.
     await opens(8);
-    await expect.poll(() => opened.length).toBe(2);
+    await expect.poll(() => givenUp).toEqual([8]);
     await expect.element(drawn).toHaveTextContent("Products 7");
     expect(held()).toEqual([7]);
 
     await opens(9);
     await expect.element(drawn).toHaveTextContent("Products 9");
-    expect(held()).toEqual([9]);
+    await expect.poll(held).toEqual([9]);
+    // Each opened in place of the one drawn then. (Strict, React opens the first twice.)
+    expect(replaced()).toEqual(strict ? [null, null, 7, 7] : [null, 7, 7]);
     await screen.unmount();
     expect(held()).toEqual([]);
   },
@@ -117,10 +134,20 @@ it("draws none of another id until it has opened", async () => {
   await screen.rerender(<Page id="dice" days={7} />);
   await expect.element(drawn).toHaveTextContent("Dice");
   expect(held()).toEqual([undefined]);
+  expect(replaced()).toEqual([null, null]);
   // And back, the one it was let go of: opened anew.
   await screen.rerender(<Page id="shop" days={7} />);
   await expect.element(drawn).toHaveTextContent("Opening");
   expect(held()).toEqual([]);
+});
+
+it("opens a sheet given no params", async () => {
+  const Dice = () => {
+    const sheet = useSheet(engine, "dice", undefined, OPTIONS.dice);
+    return <output>{sheet === null ? "Opening" : sheet.table("dice").get().def.meta.title}</output>;
+  };
+  const screen = await render(<Dice />);
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Dice");
 });
 
 class Boundary extends Component<{ children: ReactNode }, { message: string | null }> {

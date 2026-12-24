@@ -56,17 +56,26 @@ export type Opened = {
   release: () => void;
 };
 
-/** Opens a sheet an engine has, declared as `def`. */
+/** Settings of a sheet declared as `def`, in a tare of their own. */
+const settingsOf = (engine: Engine, id: string, def: SheetDef) => {
+  const registry = createTare();
+  const kept = keptSheet(registry, id, engine.defaultsOf(def));
+  registry.start({ storage: null });
+  return { registry, kept };
+};
+
+/** Opens a sheet an engine has, declared as `def`; in place of one opened before (`replaces`),
+ * with its settings, if one is given; until `signal` aborts, if one is. */
 export const openDef = async (
   engine: Engine,
   id: string,
   params: unknown,
   observations: Observations,
   def: SheetDef,
+  replaces: Opened | null = null,
+  signal: AbortSignal | null = null,
 ): Promise<Opened> => {
-  const registry = createTare();
-  const kept = keptSheet(registry, id, engine.defaultsOf(def));
-  registry.start({ storage: null });
+  const { registry, kept } = replaces ?? settingsOf(engine, id, def);
   let shown = observations;
   const listeners = new Set<() => void>();
   const sheet = await engine.open(id, params, {
@@ -80,6 +89,8 @@ export const openDef = async (
     },
     onRequest: kept.onRequest,
     width: () => ({ start: 100, min: 50 }),
+    replaces: replaces?.sheet ?? null,
+    signal,
   });
   sheet.retain();
   return {

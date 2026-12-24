@@ -313,7 +313,7 @@ type Used = {
 };
 
 /** A table's rows in their tree, with those its rows column made, and which each row made. */
-type Listed = { tree: RowTree; byMaker: Map<string, string[]> };
+export type Listed = { tree: RowTree; byMaker: Map<string, string[]> };
 
 /** A table's rows, those its rows column made among them as far as known (see Sheet.full): the
  * tree each made row is in (its maker's, see Trees), the rows made in each tree, and by tree the
