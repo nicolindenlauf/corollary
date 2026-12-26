@@ -7,6 +7,28 @@ middle number, so a range like `^0.3.0` never brings you one.
 
 **Breaking:** marks what can keep your app from compiling, or from working as before.
 
+## 0.3.1 - 2026-12-26
+
+### Added
+
+- A table's state now has `tables` and `data`, and a widget's, which had `tables`, has `data` too:
+  the tables whose rows its values read, and the pieces of the sheet's own data. Together with
+  `tables` and `data` of `SheetState`, they tell whether it still waits for some. Their type is
+  `ItemLoads`.
+
+### Changed
+
+- `tables` in a widget's state also names those read only through a filter used in calculations, so
+  it can change as a filter does. The widget's `slots` event tells you.
+
+### Fixed
+
+- A value of the `function` kind that failed was given as `ready`, with a record of the failure's
+  fields as its value. It is now `failed`, as any other.
+- A total could be wrong, e.g. 0, and stay so, where the rows it adds up are filtered in
+  calculations by a column that depends on another table's rows: if these were still loading, it was
+  calculated as if there were none. It now waits for them.
+
 ## 0.3.0 - 2026-12-24
 
 While something is calculated again, or a sheet opens with other params, the page now stays as it
