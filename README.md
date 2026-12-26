@@ -432,7 +432,8 @@ const Cell = ({ cell, draw }: { cell: CellHandle; draw: Template<ReadyCell> }) =
   (`activity`: loading, calculating). A value reading the rows of a table waits for them; one
   reading the sheet's own data reads none while it loads. Where what it reads couldn't be loaded,
   it fails (`unavailable`, its `message` saying why). If your sheet can do without some data, catch
-  the error in its `load`, and give what stands in for it.
+  the error in its `load`, and give what stands in for it. A table's and a widget's state name what
+  of all this their values read (`tables`, `data`), so your page can say which still wait.
 - **Calculated again:** a value whose setting, rows or observation changed is `pending` until it
   is calculated. Its state then has the one before (`before`: a value, none or a failure), which
   your page may draw until the next is there, so what it shows changes once. A table sorts and

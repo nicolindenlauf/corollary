@@ -14,6 +14,7 @@ import type {
   Formula,
   FormulaCode,
   FormulaRef,
+  ItemLoads,
   Read,
   Reads,
   Relation,
@@ -106,6 +107,7 @@ export class SheetGraph {
   private readonly reads = new Map<string, Map<string, ResolvedRead>>();
   private readonly nestedReads = new Map<string, Map<string, ResolvedRead>>();
   private readonly gathered = new Map<string, ReadonlySet<string>>();
+  private readonly gatheredData = new Map<string, ReadonlySet<string>>();
   private readonly choosing = new Map<string, ReadonlySet<string>>();
   private readonly series = new Map<string, boolean>();
   private readonly tableSeries = new Map<string, SeriesRead[]>();
@@ -456,15 +458,18 @@ export class SheetGraph {
     return node.local;
   }
 
-  /** The tables whose rows a widget's entries read, sorted: themselves or through what they
-   * read (see gatheredTablesOf). */
-  tablesOf(widget: string): string[] {
-    const tables = new Set(
-      this.widgetSpec(widget).entries.flatMap((entry) => [
-        ...this.gatheredTablesOf(entryKey(widget, entry.id)),
-      ]),
-    );
-    return [...tables].sort();
+  /** What of all the sheet loads an item's slots read (see ItemLoads), each sorted: the tables
+   * whose rows they read (see gatheredTablesOf), and its own data (see gatheredDataOf). */
+  loadsOf(item: { table: string } | { widget: string }): ItemLoads {
+    const slots =
+      "table" in item
+        ? this.tableSpec(item.table).columns.map(({ id }) => columnKey(item.table, id))
+        : this.widgetSpec(item.widget).entries.map(({ id }) => entryKey(item.widget, id));
+    const sorted = (names: string[]) => [...new Set(names)].sort();
+    return {
+      tables: sorted(slots.flatMap((key) => [...this.gatheredTablesOf(key)])),
+      data: sorted(slots.flatMap((key) => [...this.gatheredDataOf(key)])),
+    };
   }
 
   tableSpec(id: string) {
@@ -599,17 +604,32 @@ export class SheetGraph {
   /** The tables whose rows a value reads (see `rows` reads: the page gathers them, see
    * protocol.ts's Task), itself or through what it reads. */
   gatheredTablesOf(key: string): ReadonlySet<string> {
-    let tables = this.gathered.get(key);
-    if (tables === undefined) {
-      const found = new Set(
-        this.slotReads(key).flatMap(({ spec }) => (spec.from === "rows" ? [spec.table] : [])),
-      );
+    return this.gather(key, this.gathered, (read) => (read.from === "rows" ? [read.table] : []));
+  }
+
+  /** The sheet's own data a value reads (see `sheetData` reads), by name, itself or through what
+   * it reads. */
+  private gatheredDataOf(key: string): ReadonlySet<string> {
+    return this.gather(key, this.gatheredData, (read) =>
+      read.from === "sheetData" ? [read.data] : [],
+    );
+  }
+
+  /** What a value's reads name (`own`: what one does), and those of all it reads. */
+  private gather(
+    key: string,
+    cache: Map<string, ReadonlySet<string>>,
+    own: (read: Read) => string[],
+  ): ReadonlySet<string> {
+    let names = cache.get(key);
+    if (names === undefined) {
+      const found = new Set(this.slotReads(key).flatMap(({ spec }) => own(spec)));
       for (const dep of this.depsOf(key))
-        for (const table of this.gatheredTablesOf(dep)) found.add(table);
-      tables = found;
-      this.gathered.set(key, tables);
+        for (const name of this.gather(dep, cache, own)) found.add(name);
+      names = found;
+      cache.set(key, names);
     }
-    return tables;
+    return names;
   }
 
   /** Whether a value can change from one observation to the next (see Observations): it is

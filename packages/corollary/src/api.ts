@@ -1069,7 +1069,18 @@ export type TableHandle = ItemHandle<TableState, "rows"> & {
  * app's (see OpenOptions). */
 export type ValueWidth = (column: ColumnDef) => { start: number; min: number };
 
-export type TableState = {
+/** What of all its sheet loads a table's or a widget's values read, themselves or through what they
+ * read: with SheetState's `tables` and `data`, whether it still waits for some. Implemented:
+ * engine/graph.ts's loadsOf. */
+export type ItemLoads = {
+  /** The tables whose rows they read: they wait for those (see SheetState.tables). */
+  tables: string[];
+  /** The sheet's own data they read, by name: they read none until it is there (see
+   * SheetState.data). */
+  data: string[];
+};
+
+export type TableState = ItemLoads & {
   id: string;
   /** The table as declared (e.g. its meta), but its columns: those are `columns` and
    * `hidden`, their groups `groups` and `hiddenGroups`. */
@@ -1256,15 +1267,12 @@ export type WidgetHandle = ItemHandle<WidgetState, never> & {
   showing: (inView: boolean) => void;
 };
 
-export type WidgetState = {
+export type WidgetState = ItemLoads & {
   id: string;
   /** The widget as declared (e.g. its meta), but its entries: those are `entries` and
    * `hidden`, their groups `groups` and `hiddenGroups`. */
   def: Omit<WidgetDef, "entries">;
   templates: ItemTemplates;
-  /** The tables whose rows its entries read, themselves or through what they read: they wait
-   * for their rows (see SheetState.tables). */
-  tables: string[];
   /** Whether its links are drawn (see ItemSettings.links). */
   links: boolean;
   /** The entries shown, in order (see ItemHandle.move), those auto-hiding leaves out among them

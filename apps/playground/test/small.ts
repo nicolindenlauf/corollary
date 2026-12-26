@@ -391,6 +391,61 @@ const holding = (): SheetDef => {
   };
 };
 
+/** Loads what `choosing` still waits for. */
+export let arrive = () => {};
+const arrived = new Promise<void>((resolve) => {
+  arrive = resolve;
+});
+
+/** Three tables and what adds up each one's rows: a column of the first reads what adds up the
+ * second's, there once told to (see `arrive`), as the sheet's own data, read by one of the third's
+ * (in its nested formula alone). */
+const choosing = (): SheetDef => {
+  const adds = (id: string) => [
+    slot(
+      "sum",
+      "float",
+      formula({ all: rows(id, { n: col<number>("n") }) }, ({ all }) => sum(all.map(({ n }) => n))),
+    ),
+  ];
+  const loaded = [1, 2].map((index) => ({ id: `r${index}`, n: index }));
+  const second = table("b", [{ id: "r", n: 1 }], [n]);
+  const once = async <T>(there: T) => {
+    await arrived;
+    return there;
+  };
+  return {
+    ...sheet(
+      [
+        table("a", loaded, [
+          n,
+          slot(
+            "times",
+            "float",
+            formula(
+              { n: col<number>("n"), sum: widget<{ sum: number }>("ofB").get("sum") },
+              ({ n, sum }) => n * sum,
+            ),
+          ),
+        ]),
+        { ...second, rows: { ...second.rows, load: () => once([{ id: "r", n: 1 }]) } },
+        table("c", loaded, [
+          n,
+          slot("rated", "float", {
+            ...formula({ n: of<number>("n") }, ({ n }) => n),
+            nested: formula(
+              { rate: sheetData("rate", source, (rate: number) => rate) },
+              ({ rate }) => rate,
+            ),
+          }),
+        ]),
+      ],
+      { ofA: adds("a"), ofB: adds("b"), ofC: adds("c") },
+    ),
+    data: { rate: { load: () => once(2) } },
+  };
+};
+
 /** What the page loaded of `going`, as it did, and which of it was given up. */
 export const goingLoads: string[] = [];
 
@@ -746,6 +801,7 @@ const SHEETS: Record<string, (params: never) => SheetDef> = {
   entering,
   late,
   holding,
+  choosing,
   going,
   given,
   nested,

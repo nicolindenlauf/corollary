@@ -90,7 +90,7 @@ export class WidgetHandleImpl
       id,
       def: spec,
       templates: templates.item,
-      tables: graph.tablesOf(id),
+      ...graph.loadsOf({ widget: id }),
       links: source.get().widgets[id].links,
       entries: this.original.map((entry) => this.byId.get(entry)!),
       hidden: [],

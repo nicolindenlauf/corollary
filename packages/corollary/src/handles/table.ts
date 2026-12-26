@@ -309,6 +309,7 @@ export class TableHandleImpl
       id,
       def: this.def,
       templates: templates.item,
+      ...graph.loadsOf({ table: id }),
       links: source.get().tables[id].links,
       columns: [],
       hidden: [],

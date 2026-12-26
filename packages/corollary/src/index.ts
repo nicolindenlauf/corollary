@@ -145,6 +145,7 @@ export type {
   FilterState,
   RowState,
   TableHandle,
+  ItemLoads,
   TableState,
   ValueWidth,
 } from "./api.ts";

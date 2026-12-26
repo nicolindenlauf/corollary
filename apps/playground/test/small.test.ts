@@ -7,6 +7,7 @@ import {
   FROM_ZERO,
   type CellHandle,
   type FilterState,
+  type ItemLoads,
   type Observations,
   type Series,
   type SheetHandle,
@@ -217,6 +218,28 @@ it("says which of its own data is there, and why what isn't, failing what reads 
       { ...ofGone, inherited: true },
       { ...ofGone, origin: `t.times/${row("a")}` },
     ]);
+  release();
+});
+
+/** What of all its sheet loads an item of `choosing` reads (see ItemLoads). */
+const loadsOf = ({ get }: { get: () => ItemLoads }): ItemLoads => {
+  const { tables, data } = get();
+  return { tables, data };
+};
+
+it("names what of all it loads each table and widget reads", async () => {
+  const { sheet, release } = await open("choosing");
+  expect([
+    ...["a", "b", "c"].map((id) => loadsOf(sheet.table(id))),
+    ...["ofA", "ofB", "ofC"].map((id) => loadsOf(sheet.widget(id))),
+  ]).toEqual([
+    { tables: ["b"], data: [] },
+    { tables: [], data: [] },
+    { tables: [], data: ["rate"] },
+    { tables: ["a"], data: [] },
+    { tables: ["b"], data: [] },
+    { tables: ["c"], data: [] },
+  ]);
   release();
 });
 
