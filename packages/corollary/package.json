@@ -1,6 +1,6 @@
 {
   "name": "@nico.lindenlauf/corollary",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A headless sheet engine: tables and widgets of values, each what it reads and its formula, calculated in workers, with the arrows between them.",
   "keywords": [
     "headless",
