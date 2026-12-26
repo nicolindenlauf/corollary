@@ -1069,9 +1069,9 @@ export type TableHandle = ItemHandle<TableState, "rows"> & {
  * app's (see OpenOptions). */
 export type ValueWidth = (column: ColumnDef) => { start: number; min: number };
 
-/** What of all its sheet loads a table's or a widget's values read, themselves or through what they
- * read: with SheetState's `tables` and `data`, whether it still waits for some. Implemented:
- * engine/graph.ts's loadsOf. */
+/** What of all its sheet loads a table's or a widget's values read, themselves, through what they
+ * read, or through what the rows they read are filtered by in calculations: with SheetState's
+ * `tables` and `data`, whether it still waits for some. Implemented: compute/sheet.ts's loadsOf. */
 export type ItemLoads = {
   /** The tables whose rows they read: they wait for those (see SheetState.tables). */
   tables: string[];

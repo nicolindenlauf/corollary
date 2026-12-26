@@ -10,6 +10,7 @@ import type {
   GroupRun,
   GroupState,
   ItemHandle,
+  ItemLoads,
   SettingsSource,
   SlotDef,
   SlotSettings,
@@ -123,6 +124,10 @@ export const arrangedGroups = (
 /** Whether two lists hold the same items in the same order (a state's, to keep it). */
 export const sameList = <T>(a: readonly T[], b: readonly T[]) =>
   a.length === b.length && a.every((item, i) => item === b[i]);
+
+/** Whether two of an item's states read the same of what its sheet loads. */
+export const sameLoads = (a: ItemLoads, b: ItemLoads) =>
+  sameList(a.tables, b.tables) && sameList(a.data, b.data);
 
 /** `S` its state, `E` its events besides "slots", `K` its sockets (an item's and its own). */
 export abstract class ItemHandleImpl<

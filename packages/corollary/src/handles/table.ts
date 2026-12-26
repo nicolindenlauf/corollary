@@ -24,6 +24,7 @@ import type {
   FilterState,
   FilterValue,
   Formula,
+  ItemLoads,
   RowState,
   SettingsSource,
   SlotTemplates,
@@ -77,6 +78,7 @@ import {
   NO_GROUPS,
   NONE,
   sameList,
+  sameLoads,
 } from "./item.ts";
 import {
   anyFacetValues,
@@ -155,6 +157,7 @@ type Published = {
   rows: TanStackRow[];
   pinned: readonly string[];
   drawn: Drawn;
+  loads: ItemLoads;
 };
 
 /** What a table starts from where its sheet replaces another (see SheetStart): what auto-hiding
@@ -243,6 +246,7 @@ export class TableHandleImpl
     last: LastValues,
     width: ValueWidth,
     templates: ItemTemplatesOf,
+    loads: ItemLoads,
     from: TableStart | null,
   ) {
     super(source, sockets, last, (column) => ({ table: id, column }));
@@ -309,7 +313,7 @@ export class TableHandleImpl
       id,
       def: this.def,
       templates: templates.item,
-      ...graph.loadsOf({ table: id }),
+      ...loads,
       links: source.get().tables[id].links,
       columns: [],
       hidden: [],
@@ -589,6 +593,7 @@ export class TableHandleImpl
       rows,
       pinned: pinnedRows,
       drawn,
+      loads: sheet.loadsOf({ table: this.id }),
     });
   }
 
@@ -768,6 +773,7 @@ export class TableHandleImpl
     const columns = of.arranged.shown.map(columnState);
     const hidden = of.arranged.hidden.map(columnState);
     const slotsChanged =
+      !sameLoads(of.loads, previous) ||
       settings.links !== previous.links ||
       !sameList(columns, previous.columns) ||
       !sameList(hidden, previous.hidden) ||
@@ -798,6 +804,7 @@ export class TableHandleImpl
       ...previous,
       ...(slotsChanged
         ? {
+            ...of.loads,
             links: settings.links,
             columns,
             hidden,

@@ -15,9 +15,9 @@
  * observation), the settings and inputs of everything it is calculated from (of those only what
  * it reads: a filter of a table whose rows it reads, an average where calculations read it; see
  * settingsHash), how each of those is calculated (its code), and the data of the rows it
- * reads: its own row's, its table's where
- * it reads related rows, the tables' whose rows it reads (see `rows` reads), itself or through
- * what it reads. A row's data counts the newest observation of each series its table reads (its
+ * reads: its own row's, its table's where it reads related rows, the tables' whose rows it reads
+ * (see `rows` reads), itself, through what it reads, or through what these rows are filtered by
+ * (see loadsOf). A row's data counts the newest observation of each series its table reads (its
  * date and version, see Series) only for observations from that one on: earlier ones never see
  * it, so a new one keys anew only what it can change (a series' earlier entries never change).
  * It counts what the viewer entered into it too (its columns reading an input, see
@@ -32,7 +32,7 @@ import { columnKey, entryKey, ONE_ROW } from "./keys.ts";
 import { type SeriesRead, seriesOf, slotInput } from "./reads.ts";
 import { codeOf } from "./code.ts";
 import type { Unavailable } from "./failed.ts";
-import type { SheetGraph } from "./graph.ts";
+import type { Loads, SheetGraph } from "./graph.ts";
 
 import type { ObservationOrder } from "./observations.ts";
 import type { CalcSettings } from "./settings.ts";
@@ -113,6 +113,7 @@ export class ValueKeys {
    * (see `made`). */
   private readonly madeRows = new Map<string, Map<string, unknown>>();
   private readonly settingsHashes = new Map<string, string>();
+  private readonly loads = new Map<string, Loads>();
   private readonly backReaders = new Map<string, boolean>();
   private readonly aheadReaders = new Map<string, boolean>();
   private readonly seriesReaders = new Map<string, boolean>();
@@ -261,10 +262,22 @@ export class ValueKeys {
     return found;
   }
 
-  /** The rows' data of the tables whose rows a value reads, itself or through what it reads
-   * (see SheetGraph.gatheredTablesOf); "" without any. */
+  /** What of all the sheet loads a value depends on (see SheetGraph.loadsOf): through the filters
+   * used in calculations too (they choose the rows it reads). Its keys count it, and the page waits
+   * for the tables' rows (see Sheet.waits). */
+  loadsOf(key: string): Loads {
+    let found = this.loads.get(key);
+    if (found === undefined) {
+      const { graph, settings } = this.of;
+      found = graph.loadsOf(key, (column) => settings.filters[column] !== undefined);
+      this.loads.set(key, found);
+    }
+    return found;
+  }
+
+  /** The rows' data of the tables whose rows a value depends on (see loadsOf); "" without any. */
   private gatheredHash(key: string, at: string): string {
-    return [...this.of.graph.gatheredTablesOf(key)]
+    return [...this.loadsOf(key).tables]
       .sort()
       .map((table) => `|${table}:${this.tableHash(table, at)}`)
       .join("");

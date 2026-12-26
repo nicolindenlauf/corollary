@@ -14,7 +14,6 @@ import type {
   Formula,
   FormulaCode,
   FormulaRef,
-  ItemLoads,
   Read,
   Reads,
   Relation,
@@ -66,6 +65,10 @@ export type ResolvedRead = { spec: Read; keys: string[]; column: string | null }
 
 /** Where a value is: a column of a table, or an entry of a widget. */
 export type ValuePlace = { table: string; column: string } | { widget: string; entry: string };
+
+/** What of all the sheet loads a value reads (see SheetGraph.loadsOf): the tables whose rows it
+ * reads, and the sheet's own data, by name. */
+export type Loads = { tables: ReadonlySet<string>; data: ReadonlySet<string> };
 
 /** The entries of a widget (`all` of them) a read picks (see WidgetPick): those it names;
  * naming none, all of them. */
@@ -458,20 +461,6 @@ export class SheetGraph {
     return node.local;
   }
 
-  /** What of all the sheet loads an item's slots read (see ItemLoads), each sorted: the tables
-   * whose rows they read (see gatheredTablesOf), and its own data (see gatheredDataOf). */
-  loadsOf(item: { table: string } | { widget: string }): ItemLoads {
-    const slots =
-      "table" in item
-        ? this.tableSpec(item.table).columns.map(({ id }) => columnKey(item.table, id))
-        : this.widgetSpec(item.widget).entries.map(({ id }) => entryKey(item.widget, id));
-    const sorted = (names: string[]) => [...new Set(names)].sort();
-    return {
-      tables: sorted(slots.flatMap((key) => [...this.gatheredTablesOf(key)])),
-      data: sorted(slots.flatMap((key) => [...this.gatheredDataOf(key)])),
-    };
-  }
-
   tableSpec(id: string) {
     const table = this.spec.tables.find((t) => t.id === id);
     if (!table) throw new Error(`Unknown table ${id}`);
@@ -705,20 +694,33 @@ export class SheetGraph {
     return field !== undefined && kindOf(field.kind).chart === "line";
   }
 
-  /** The tables whose rows a value reads (see gatheredTablesOf), and those read to choose these,
-   * were every filter used in calculations that can be: what a column of one of them reads, one
-   * reading its own table's rows aside (it can't be, see refusesCalcFilter). */
+  /** What of all the sheet loads a value reads (see Loads): itself, or through what it reads, or
+   * through the columns whose filters choose the rows it reads (`filtering`: whether one's does, by
+   * its key and its table). */
+  loadsOf(key: string, filtering: (column: string, table: string) => boolean): Loads {
+    const tables = new Set(this.gatheredTablesOf(key));
+    const data = new Set(this.gatheredDataOf(key));
+    // Those found on the way are gone through too.
+    for (const table of tables)
+      for (const { id } of this.tableSpec(table).columns) {
+        const column = columnKey(table, id);
+        if (!filtering(column, table)) continue;
+        for (const other of this.gatheredTablesOf(column)) tables.add(other);
+        for (const name of this.gatheredDataOf(column)) data.add(name);
+      }
+    return { tables, data };
+  }
+
+  /** The tables whose rows a value reads (see loadsOf), were every filter used in calculations that
+   * can be: that of a column reading its own table's rows aside (it can't be, see
+   * refusesCalcFilter). */
   private choosingTablesOf(key: string): ReadonlySet<string> {
     let tables = this.choosing.get(key);
     if (tables === undefined) {
-      const found = new Set(this.gatheredTablesOf(key));
-      // Those found on the way are gone through too.
-      for (const table of found)
-        for (const column of this.tableSpec(table).columns) {
-          const read = this.gatheredTablesOf(columnKey(table, column.id));
-          if (!read.has(table)) for (const other of read) found.add(other);
-        }
-      tables = found;
+      tables = this.loadsOf(
+        key,
+        (column, table) => !this.gatheredTablesOf(column).has(table),
+      ).tables;
       this.choosing.set(key, tables);
     }
     return tables;

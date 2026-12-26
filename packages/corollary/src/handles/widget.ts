@@ -10,6 +10,7 @@ import type {
   EntryDef,
   EntrySettings,
   EntryState,
+  ItemLoads,
   SettingsSource,
   WidgetHandle,
   WidgetState,
@@ -32,6 +33,7 @@ import {
   NO_GROUPS,
   NONE,
   sameList,
+  sameLoads,
 } from "./item.ts";
 import type { LastValues } from "./last.ts";
 import type { ItemTemplatesOf } from "./templates.ts";
@@ -66,6 +68,7 @@ export class WidgetHandleImpl
     sockets: ReturnType<Sockets["widget"]>,
     last: LastValues,
     templates: ItemTemplatesOf,
+    loads: ItemLoads,
     from: WidgetStart | null,
   ) {
     super(source, sockets, last, (entry) => ({ widget: id, entry }));
@@ -90,7 +93,7 @@ export class WidgetHandleImpl
       id,
       def: spec,
       templates: templates.item,
-      ...graph.loadsOf({ widget: id }),
+      ...loads,
       links: source.get().widgets[id].links,
       entries: this.original.map((entry) => this.byId.get(entry)!),
       hidden: [],
@@ -203,8 +206,10 @@ export class WidgetHandleImpl
     const leftOut = arranged.shown.filter(
       (entry) => marked.includes(entry) || empty.includes(entry),
     );
+    const loads = sheet.loadsOf({ widget: this.id });
     const previous = this.state;
     if (
+      sameLoads(loads, previous) &&
       links === previous.links &&
       sameList(entries, previous.entries) &&
       sameList(hidden, previous.hidden) &&
@@ -213,6 +218,7 @@ export class WidgetHandleImpl
       return;
     this.state = {
       ...previous,
+      ...loads,
       links,
       entries,
       hidden,

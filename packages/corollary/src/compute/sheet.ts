@@ -24,7 +24,7 @@
  * `full`), which observations a value has (see changeDates), and which rows a filter used in
  * calculations leaves out of what reads a table's rows (see `gather`).
  */
-import type { Observed, PageConfig } from "../api.ts";
+import type { ItemLoads, Observed, PageConfig } from "../api.ts";
 import { type Query, type QueryClient, QueryObserver } from "@tanstack/query-core";
 import { Failed } from "../engine/failed.ts";
 import { columnMatches } from "../engine/filters.ts";
@@ -1810,16 +1810,29 @@ export class Sheet {
   //   Values
   // --------------------------------------------------------------------------------------
 
+  /** What of all it loads an item's slots read (see ItemLoads), each sorted. */
+  loadsOf(item: { table: string } | { widget: string }): ItemLoads {
+    const slots =
+      "table" in item
+        ? this.tableSpec(item.table).columns.map(({ id }) => columnKey(item.table, id))
+        : this.graph.widgetSpec(item.widget).entries.map(({ id }) => entryKey(item.widget, id));
+    const loads = slots.map((slot) => this.keys.loadsOf(slot));
+    const sorted = (names: string[]) => [...new Set(names)].sort();
+    return {
+      tables: sorted(loads.flatMap(({ tables }) => [...tables])),
+      data: sorted(loads.flatMap(({ data }) => [...data])),
+    };
+  }
+
   /** Whether a slot's values (by key) wait for the rows of a table that hasn't loaded (see
-   * SheetGraph.gatheredTablesOf), nor failed to (then they fail, see Unavailable): worked out
-   * once each. */
+   * ValueKeys.loadsOf), nor failed to (then they fail, see Unavailable): worked out once each. */
   private readonly waiting = new Map<string, boolean>();
 
   private waits(key: string) {
     let waits = this.waiting.get(key);
     if (waits === undefined) {
       const { complete, session } = this.input;
-      waits = [...this.graph.gatheredTablesOf(key)].some(
+      waits = [...this.keys.loadsOf(key).tables].some(
         (table) => !complete.has(table) && !Object.hasOwn(session.unavailable.tables, table),
       );
       this.waiting.set(key, waits);

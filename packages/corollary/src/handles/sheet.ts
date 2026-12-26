@@ -218,6 +218,8 @@ export class SheetHandleImpl implements SheetHandle {
     this.chosen = new ChosenHandle(this.owner, this.graph);
     const templates = sheetTemplates(this.def, engine.config.templates);
     this.sockets = socketsOf(this.def, this.source, options.onRequest);
+    this.made = this.makings();
+    this.sheet = this.sheetOf(this.made, from?.rows ?? new Map());
     this.tables = new Map();
     for (const { id } of this.def.tables)
       this.tables.set(
@@ -230,6 +232,7 @@ export class SheetHandleImpl implements SheetHandle {
           this.owner.last,
           options.width,
           templates.tables.get(id)!,
+          this.sheet.loadsOf({ table: id }),
           from?.tables.get(id) ?? null,
         ),
       );
@@ -244,11 +247,10 @@ export class SheetHandleImpl implements SheetHandle {
           this.sockets.widget(id),
           this.owner.last,
           templates.widgets.get(id)!,
+          this.sheet.loadsOf({ widget: id }),
           from?.widgets.get(id) ?? null,
         ),
       );
-    this.made = this.makings();
-    this.sheet = this.sheetOf(this.made, from?.rows ?? new Map());
     this.state = this.stateNow();
   }
 

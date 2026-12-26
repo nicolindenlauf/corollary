@@ -16,7 +16,7 @@ import { afterAll, expect, it, onTestFinished, vi } from "vitest";
 import { cdp } from "vitest/browser";
 import { createPageClient } from "../../../packages/corollary/src/data/page-client.ts";
 import { PAGE_CONFIG } from "../src/engine.tsx";
-import { failLast, goingLoads, SMALL, smallSheet } from "./small.ts";
+import { arrive, failLast, goingLoads, SMALL, smallSheet } from "./small.ts";
 import workerUrl from "./small.worker.ts?worker&url";
 import { openDef, type Opened, row, valueOf } from "./support.ts";
 
@@ -240,6 +240,36 @@ it("names what of all it loads each table and widget reads", async () => {
     { tables: ["b"], data: [] },
     { tables: ["c"], data: [] },
   ]);
+  release();
+});
+
+it("waits for what a filter used in calculations reads, too", async () => {
+  const { sheet, release } = await open("choosing");
+  const cell = sheet.widget("ofA").cell("sum");
+  const ofA = () => loadsOf(sheet.widget("ofA"));
+  const told: ItemLoads[] = [];
+  sheet.widget("ofA").on("slots", () => told.push(ofA()));
+  await expect.poll(() => valueOf(cell)).toBe(3);
+  // The second table's rows, which its filter reads through a widget, aren't there yet: neither are
+  // the rows it lets through.
+  const seen = new Set<unknown>();
+  cell.subscribe(() => seen.add(valueOf(cell)));
+  sheet.table("a").filter("times", { min: 2 });
+  await expect.poll(ofA).toEqual({ tables: ["a", "b"], data: [] });
+  expect(told).toEqual([ofA()]);
+  await expect.poll(() => sheet.get().activity.calculating).toBe(false);
+  expect(valueOf(cell)).toBe("pending");
+  arrive();
+  await expect.poll(() => valueOf(cell)).toBe(2);
+  expect([...seen]).toEqual(["pending", 2]);
+  // Only hiding rows, it is none of what they add up to.
+  sheet.table("a").useFilterInCalculations("times", false);
+  await expect.poll(() => valueOf(cell)).toBe(3);
+  expect(ofA()).toEqual({ tables: ["a"], data: [] });
+  // The sheet's own data is named alike.
+  sheet.table("c").filter("rated", { min: 2 });
+  await expect.poll(() => loadsOf(sheet.widget("ofC"))).toEqual({ tables: ["c"], data: ["rate"] });
+  await expect.poll(() => valueOf(sheet.widget("ofC").cell("sum"))).toBe(2);
   release();
 });
 
