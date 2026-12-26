@@ -1,6 +1,7 @@
 /** Small sheets, each of something the playground's have none of (see small.test.ts): opened by
  * their ids, with what their formulas are to do as their params. */
 import {
+  CalculationError,
   children,
   col,
   data,
@@ -674,6 +675,48 @@ const showing = () =>
     ],
   });
 
+/** A function that can't be made, one made of it, and one of data that can't be loaded. */
+const unmade = (): SheetDef => ({
+  ...sheet([], {
+    w: [
+      slot(
+        "rule",
+        "function",
+        formula({}, (): ((n: number) => number) => {
+          throw new CalculationError("No such rule");
+        }),
+      ),
+      slot(
+        "twice",
+        "function",
+        formula(
+          { rule: widget<{ rule: (n: number) => number }>("w").get("rule") },
+          ({ rule }) =>
+            (n: number) =>
+              rule(n) * 2,
+        ),
+      ),
+      slot(
+        "gone",
+        "function",
+        formula(
+          { by: sheetData("gone", source, (by: number) => by) },
+          ({ by }) =>
+            (n: number) =>
+              n * by,
+        ),
+      ),
+    ],
+  }),
+  data: {
+    gone: {
+      load: async () => {
+        throw new Error("No such data");
+      },
+    },
+  },
+});
+
 /** A formula throwing what is no value's failure, read by another. */
 const throwing = () =>
   sheet([], {
@@ -712,6 +755,7 @@ const SHEETS: Record<string, (params: never) => SheetDef> = {
   growing,
   mixed,
   showing,
+  unmade,
   throwing,
   // Not there the first time the worker loads it.
   gone: () => given([{ id: "a", n: 1 }]),

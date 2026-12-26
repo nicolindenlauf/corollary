@@ -11,6 +11,7 @@
  * pageLoads): its own once started, a sheet's the first time a session of it comes.
  */
 import type { SeriesLoader, WorkerConfig } from "../../api.ts";
+import { Failed } from "../../engine/failed.ts";
 import { SheetGraph } from "../../engine/graph.ts";
 import { ObservationOrder } from "../../engine/observations.ts";
 import { holdsFunctions, shownOf } from "../../engine/code.ts";
@@ -136,10 +137,11 @@ const open = async (data: SessionData, of: Promise<SheetGraph>): Promise<Session
   return { graph, evaluator };
 };
 
-/** A slot's value as it crosses to the page (see Wired): a "function" entry's as its code (see
- * shownOf: functions don't cross; calculations read it where it is calculated, see
- * SheetGraph.isLocal). Holding functions still is the sheet's mistake. */
+/** A slot's value as it crosses to the page (see Wired): one that failed as why it did, a
+ * "function" entry's as its code (see shownOf: functions don't cross; calculations read it where it
+ * is calculated, see SheetGraph.isLocal). Holding functions still is the sheet's mistake. */
 const crossing = (graph: SheetGraph, place: ValuePlace, value: unknown): Wired => {
+  if (value instanceof Failed) return wired(value);
   const showing = graph.defOf(place).kind === "function";
   const shown = showing ? shownOf(value) : value;
   if (holdsFunctions(shown))

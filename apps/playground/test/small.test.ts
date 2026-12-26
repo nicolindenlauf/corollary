@@ -416,6 +416,20 @@ it("shows functions as their code, what is beside them as it is", async () => {
   release();
 });
 
+it("says why a function failed, as of any value", async () => {
+  const { sheet, release } = await open("unmade");
+  const cells = ["rule", "twice", "gone"].map((entry) => sheet.widget("w").cell(entry));
+  const failed = { status: "failed", reason: "error", origin: "w/rule" };
+  await expect
+    .poll(() => cells.map((cell) => cell.get()))
+    .toMatchObject([
+      { ...failed, inherited: false, message: expect.stringContaining("No such rule") },
+      { ...failed, inherited: true },
+      { status: "failed", reason: "unavailable", origin: "w/gone", message: "No such data" },
+    ]);
+  release();
+});
+
 it("loads a sheet a worker couldn't load again, as the viewer retries", async () => {
   const { sheet, release } = await open("gone");
   const cell = sheet.table("t").cell(row("a"), "n");
